@@ -1465,7 +1465,29 @@ function openModal(html) {
 }
 
         let currentTab = 'home';
-        let goalsExpandedId = null; // 记录当前展开的心愿ID
+let goalsExpandedId = null; // 记录当前展开的心愿ID
+
+// ==================== 聊天模块状态 ====================
+let _chatCurrentUser = '';
+let _chatUserCache = null;
+let _chatScanPromise = null;
+let _chatScanError = '';
+
+// ==================== 聊天详情状态 ====================
+let _chatRoomState = null;
+let _chatRoomLoadPromise = null;
+let _chatRoomLoadToken = 0;
+
+// 当前聊天中尚未查看的新消息数量
+let _chatNewIncomingCount = 0;
+let _chatRoomAutoLoadStarted = false;
+let _chatRoomScrollToBottomOnEnter = false;
+let _chatRoomAutoLoadScheduledKey = '';
+let _chatRoomError = '';
+let _chatRoomSaving = false;
+let _chatRoomRefreshStatus = '';
+let _chatSendInFlight = false;
+let _chatWriteQueue = Promise.resolve();
         let billViewMode = 'daily';
         let currentMonth = new Date();
        let noteType = 'text';
@@ -1947,9 +1969,23 @@ countdownCardHtml = `
                 <p class="text-[10px] text-gray-400 mt-1">结余</p>
                 <p class="text-[10px] mt-0.5 h-4"></p>
             </div>
-        </div>
+               </div>
     </div>
-    
+
+    <!-- 首页消息入口 -->
+    <div onclick="switchTab('chat')" class="glass-card p-4 rounded-2xl flex items-center justify-between cursor-pointer active:scale-[0.98] transition-transform">
+        <div class="flex items-center gap-3 min-w-0">
+            <div class="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0" style="background: rgba(59, 130, 246, 0.10);">
+                <i data-lucide="message-circle" class="w-5 h-5 text-blue-500"></i>
+            </div>
+            <div class="min-w-0">
+                <p class="text-sm font-bold text-gray-800">消息</p>
+                <p class="text-[11px] text-gray-400 mt-1">和好友聊一聊</p>
+            </div>
+        </div>
+        <i data-lucide="chevron-right" class="w-4 h-4 text-gray-400 flex-shrink-0"></i>
+    </div>
+
     <div class="glass-card p-4 rounded-2xl">
         <div class="flex justify-between items-center mb-3">
             <p class="text-sm font-bold text-gray-800">经期状态</p>
@@ -5608,8 +5644,14 @@ function updateBillDate(val) {
 let billFilter = { category: null, payMethod: null, recordType: null };
 let currentBillWeek = 1;
 
+// 月份切换时，保留 changeBillMonth() 已经计算好的目标周
+let billMonthNavigationInProgress = false;
+
 // 记账列表：用户手动调整过的日期展开状态
 let billDayExpandedOverrides = new Map();
+
+// 切换月份或周后，自动展开列表最顶部的一天（仅执行一次）
+let billDayAutoExpandNextRender = false;
 
 // 记账弹窗草稿：null 表示未打开
 // 结构：{ date, type, category, subCategory, payMethod, editingId }
@@ -5847,6 +5889,16 @@ function renderBillView() {
     const balance = totalIn - totalOut;
 
     const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+    // 累计结余：统计截至当前所选月份月底的全部收入和支出
+    const monthEndStr = `${monthStr}-${String(daysInMonth).padStart(2, '0')}`;
+    const cumulativeIn = appData.incomes
+        .filter(i => i.date <= monthEndStr)
+        .reduce((sum, i) => sum + Number(i.amount || 0), 0);
+    const cumulativeOut = appData.expenses
+        .filter(e => e.date <= monthEndStr)
+        .reduce((sum, e) => sum + Number(e.amount || 0), 0);
+    const cumulativeBalance = cumulativeIn - cumulativeOut;
     const startDay = (currentBillWeek - 1) * 7 + 1;
     const endDay = currentBillWeek === 5 ? daysInMonth : currentBillWeek * 7;
     
@@ -5890,6 +5942,19 @@ function renderBillView() {
     });
 
     const sortedDates = Object.keys(recordsInWeek).sort((a,b) => b.localeCompare(a)); 
+    // 月份或周切换后，自动展开当前列表最顶部的一天
+if (billDayAutoExpandNextRender) {
+    if (sortedDates.length > 0) {
+        const firstDate = sortedDates[0];
+        const expansionKey = `${hasFilter ? 'filter' : 'normal'}:${firstDate}`;
+
+        // 只保证最顶部日期展开，不影响其他日期原有状态
+        billDayExpandedOverrides.set(expansionKey, true);
+    }
+
+    // 无论有没有记录，都只执行这一次
+    billDayAutoExpandNextRender = false;
+}
 
     // 今天和昨天默认展开
     const todayStr = formatDateLocal(new Date());
@@ -6056,6 +6121,14 @@ function renderBillView() {
             ${balance < 0 ? '<span class="text-3xl font-bold leading-none mr-0.5 text-white">-</span>' : ''}
         </div>
     </div>
+</div>
+
+<!-- 累计结余：底部左右对齐，避免文字和金额居中堆叠 -->
+<div class="flex items-center justify-between mt-3 pt-2 border-t border-white/10 z-10 relative">
+    <span class="text-[11px] text-gray-400">累计结余</span>
+    <span class="text-[12px] font-medium text-white/80" style="font-variant-numeric: tabular-nums;">
+        ¥${cumulativeBalance < 0 ? '-' : ''}${toPlainNumber(Math.abs(cumulativeBalance)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+    </span>
 </div>
 <button onclick="changeBillMonth(1)" class="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-white/80 bg-white/5 hover:bg-white/10 rounded-full active:scale-75 transition-all z-20"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
         </div>
@@ -6696,22 +6769,58 @@ function clearBillFilter() {
 function changeBillMonth(delta) {
     const now = new Date();
     const targetMonth = new Date(currentMonth.getFullYear(), currentMonth.getMonth() + delta, 1);
-    if (targetMonth.getFullYear() > now.getFullYear() || 
+
+    if (targetMonth.getFullYear() > now.getFullYear() ||
        (targetMonth.getFullYear() === now.getFullYear() && targetMonth.getMonth() > now.getMonth())) {
         showToast('暂不支持查看未来的账单哦');
         return;
     }
+
     billFilter.category = null;
     billFilter.payMethod = null;
     billFilter.recordType = null;
+
     currentMonth = targetMonth;
-    switchTab('bill', true);
+
+    // 找出该月最早一笔收入或支出的日期
+    const targetMonthStr = `${targetMonth.getFullYear()}-${String(targetMonth.getMonth() + 1).padStart(2, '0')}`;
+
+    const firstRecordDate = [
+        ...appData.incomes
+            .filter(i => i.date.startsWith(targetMonthStr))
+            .map(i => i.date),
+        ...appData.expenses
+            .filter(e => e.date.startsWith(targetMonthStr))
+            .map(e => e.date)
+    ].sort()[0];
+
+    // 自动跳转到该月最早有记录的那一周
+    if (firstRecordDate) {
+        const day = parseInt(firstRecordDate.split('-')[2], 10);
+        currentBillWeek = Math.ceil(day / 7);
+    } else {
+        // 当月没有记录时，默认显示第一周
+        currentBillWeek = 1;
+    }
+
+    // 通知下一次渲染自动展开最顶部的日期
+billDayAutoExpandNextRender = true;
+
+// 告诉 switchTab：这次月份切换已经计算好了目标周，不要重新定位
+billMonthNavigationInProgress = true;
+
+switchTab('bill', true);
 }
 
 
 function switchBillWeek(w) {
     if (currentBillWeek === w) return;
+
     currentBillWeek = w;
+
+    // 切换周后，自动展开新一周最顶部的日期
+    billDayAutoExpandNextRender = true;
+
     const pageDiv = document.getElementById('page-wrapper-bill');
     if (pageDiv) {
         pageDiv.innerHTML = renderBillView();
@@ -7256,6 +7365,9 @@ function renderMeView() {
     </div>
     <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-gray-400"></i>
 </div>
+
+
+
 <!-- 🌟 关于入口（恢复） -->
 <div class="setting-item" onclick="showAbout()">
     <div class="flex items-center gap-2.5">
@@ -7288,6 +7400,1793 @@ function renderMeView() {
         </div>
     `;
     return html;
+}
+
+// ==================== 聊天模块：用户列表 ====================
+
+// 获取当前聊天列表缓存
+function getChatUserCache() {
+    const repo = (appData.settings.giteeRepo || '').trim();
+    const filename = (appData.settings.giteeFilename || '').trim();
+
+    if (!repo || !filename) return null;
+
+    const cacheKey = `life_manager_chat_users_${encodeURIComponent(repo)}_${encodeURIComponent(filename)}`;
+
+    try {
+        const raw = localStorage.getItem(cacheKey);
+        if (!raw) return null;
+
+        const cache = JSON.parse(raw);
+
+        if (
+            !cache ||
+            cache.repo !== repo ||
+            cache.filename !== filename ||
+            !Array.isArray(cache.users)
+        ) {
+            return null;
+        }
+
+        return cache;
+    } catch (e) {
+        console.warn('聊天用户缓存读取失败:', e);
+        return null;
+    }
+}
+
+// 保存聊天列表缓存
+function saveChatUserCache(users) {
+    const repo = (appData.settings.giteeRepo || '').trim();
+    const filename = (appData.settings.giteeFilename || '').trim();
+
+    if (!repo || !filename) return false;
+
+    const cacheKey = `life_manager_chat_users_${encodeURIComponent(repo)}_${encodeURIComponent(filename)}`;
+
+    const cache = {
+        repo,
+        filename,
+        date: getTodayStr(),
+        users,
+        updatedAt: Date.now()
+    };
+
+    try {
+        localStorage.setItem(cacheKey, JSON.stringify(cache));
+        _chatUserCache = cache;
+        return true;
+    } catch (e) {
+        console.warn('聊天用户缓存保存失败:', e);
+        return false;
+    }
+}
+
+// 生成聊天列表内容
+function renderChatUserListHtml() {
+    const cache = _chatUserCache || getChatUserCache();
+    const users = cache?.users || [];
+
+    if (_chatScanPromise) {
+        return `
+            <div class="text-center py-8 text-sm text-gray-400">
+                <i data-lucide="loader-circle" class="w-6 h-6 mx-auto mb-2 animate-spin"></i>
+                正在读取用户列表...
+            </div>
+        `;
+    }
+
+    if (_chatScanError && users.length === 0) {
+        return `
+            <div class="glass-card rounded-2xl p-6 text-center">
+                <i data-lucide="wifi-off" class="w-8 h-8 mx-auto mb-3 text-gray-300"></i>
+                <p class="text-sm text-gray-500">暂时无法读取用户列表</p>
+                <p class="text-xs text-gray-400 mt-1">${escapeHtml(_chatScanError)}</p>
+                <button onclick="refreshChatUsers()" class="mt-4 px-5 py-2 rounded-xl btn-primary text-sm">
+                    重新尝试
+                </button>
+            </div>
+        `;
+    }
+
+    if (users.length === 0) {
+        return `
+            <div class="glass-card rounded-2xl p-8 text-center">
+                <div class="w-14 h-14 rounded-full bg-blue-50 flex items-center justify-center mx-auto mb-3">
+                    <i data-lucide="users" class="w-7 h-7 text-blue-400"></i>
+                </div>
+                <p class="text-sm font-medium text-gray-600">暂时没有其他用户</p>
+                <p class="text-xs text-gray-400 mt-1">仓库中暂时没有发现其他用户文件</p>
+            </div>
+        `;
+    }
+
+    return users.map(username => `
+        <div class="setting-item" onclick="openChatRoom(decodeURIComponent('${encodeURIComponent(username)}'))">
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-full bg-blue-50 flex items-center justify-center flex-shrink-0">
+                    <i data-lucide="user-round" class="w-5 h-5 text-blue-500"></i>
+                </div>
+                <div class="min-w-0">
+                    <p class="text-sm font-medium text-gray-700 truncate">${escapeHtml(username)}</p>
+                    <p class="text-[11px] text-gray-400 mt-0.5">点击进入聊天</p>
+                </div>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-gray-400 flex-shrink-0"></i>
+        </div>
+    `).join('');
+}
+
+// 更新聊天列表区域
+function updateChatUserList() {
+    const list = document.getElementById('chat-user-list');
+    if (!list) return;
+
+    list.innerHTML = renderChatUserListHtml();
+    updateIcons(list);
+
+    const status = document.getElementById('chat-user-status');
+    if (status) {
+        const cache = _chatUserCache || getChatUserCache();
+
+        if (_chatScanPromise) {
+            status.textContent = '正在检查仓库用户...';
+        } else if (_chatScanError) {
+            status.textContent = '刷新失败，保留上次列表';
+        } else if (cache?.date === getTodayStr()) {
+            status.textContent = '今日列表已更新';
+        } else if (cache) {
+            status.textContent = '显示上次缓存列表';
+        } else {
+            status.textContent = '等待读取用户列表';
+        }
+    }
+
+    const refreshBtn = document.getElementById('chat-refresh-btn');
+    if (refreshBtn) {
+        refreshBtn.disabled = !!_chatScanPromise;
+        refreshBtn.innerHTML = _chatScanPromise
+            ? '<i data-lucide="loader-circle" class="w-4 h-4 animate-spin"></i>'
+            : '<i data-lucide="refresh-cw" class="w-4 h-4"></i>';
+        updateIcons(refreshBtn);
+    }
+}
+
+// 扫描 Gitee 仓库根目录中的用户文件
+async function loadChatUsers(forceRefresh = false) {
+    if (_chatScanPromise) return _chatScanPromise;
+
+    const repo = (appData.settings.giteeRepo || '').trim();
+    const filename = (appData.settings.giteeFilename || '').trim();
+    const token = (appData.settings.giteeToken || '').trim();
+
+    if (!repo || !filename || !token) {
+        _chatScanError = '请先完成 Gitee 仓库配置';
+        updateChatUserList();
+        return false;
+    }
+
+    _chatUserCache = getChatUserCache();
+
+    // 当天已有成功缓存时，不重复请求
+    if (
+        !forceRefresh &&
+        _chatUserCache &&
+        _chatUserCache.date === getTodayStr()
+    ) {
+        _chatScanError = '';
+        updateChatUserList();
+        return true;
+    }
+
+    _chatScanError = '';
+
+    _chatScanPromise = (async () => {
+        try {
+            const users = [];
+            const seen = new Set();
+
+            // 分页读取仓库根目录，最多检查 20 页
+            for (let page = 1; page <= 20; page++) {
+                const url =
+                    `https://gitee.com/api/v5/repos/${repo}/contents` +
+                    `?access_token=${encodeURIComponent(token)}` +
+                    `&page=${page}&per_page=100`;
+
+                const response = await fetchUnderMainScheduler(url, {
+                    timeout: 10000
+                });
+
+                if (!response.ok) {
+                    throw new Error(`仓库读取失败（HTTP ${response.status}）`);
+                }
+
+                const items = await response.json();
+
+                if (!Array.isArray(items)) {
+                    throw new Error('仓库返回的数据格式不正确');
+                }
+
+                for (const item of items) {
+                    if (!item || item.type !== 'file') continue;
+
+                    const name = String(item.name || '').trim();
+
+                    // 只识别根目录中的无扩展名文件
+                    if (!name || name.startsWith('.') || name.includes('.')) continue;
+
+                    // 排除当前登录用户自己的文件
+                    if (name === filename) continue;
+
+                    if (!seen.has(name)) {
+                        seen.add(name);
+                        users.push(name);
+                    }
+                }
+
+                if (items.length < 100) break;
+            }
+
+            users.sort((a, b) => a.localeCompare(b, 'zh-CN'));
+
+            // 只有完整扫描成功后才更新缓存
+            saveChatUserCache(users);
+
+            _chatScanError = '';
+            return true;
+
+        } catch (e) {
+            console.error('聊天用户扫描失败:', e);
+
+            _chatScanError = e.message || '网络请求失败';
+
+            // 失败时保留之前缓存，不覆盖旧数据
+            return false;
+
+        } finally {
+            _chatScanPromise = null;
+
+            if (currentTab === 'chat') {
+                updateChatUserList();
+            }
+        }
+    })();
+
+    updateChatUserList();
+
+    return _chatScanPromise;
+}
+
+// 手动刷新聊天用户列表
+function refreshChatUsers() {
+    if (_chatScanPromise) return;
+
+    loadChatUsers(true);
+}
+
+// 聊天列表页面
+
+function renderChatListView() {
+    _chatUserCache = getChatUserCache();
+    _chatScanError = '';
+
+    setTimeout(() => {
+        if (currentTab === 'chat') {
+            loadChatUsers(false);
+        }
+    }, 0);
+
+    return `
+        <div class="space-y-3 mt-2 pb-6">
+
+            <!-- 顶部导航栏 -->
+            <div class="flex items-center justify-between gap-2 px-1">
+                <button
+                    onclick="goBackFromSubPage()"
+                    class="flex items-center gap-1 text-sm text-gray-600 py-2 active:opacity-60"
+                >
+                    <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                    <span>返回</span>
+                </button>
+
+                <h2 class="text-base font-bold text-gray-800">消息</h2>
+
+                <button
+                    id="chat-refresh-btn"
+                    onclick="refreshChatUsers()"
+                    class="w-9 h-9 rounded-xl bg-white/80 flex items-center justify-center text-blue-500 shadow-sm active:scale-95 transition-transform"
+                    title="刷新用户列表"
+                >
+                    <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <div class="flex items-center justify-between px-1">
+                <p class="text-xs text-gray-400">选择好友，开始一对一聊天</p>
+                <span id="chat-user-status" class="text-[10px] text-gray-400">等待读取用户列表</span>
+            </div>
+
+            <div id="chat-user-list" class="space-y-2">
+                ${renderChatUserListHtml()}
+            </div>
+
+        </div>
+    `;
+}
+
+
+// 打开聊天详情页
+function openChatRoom(username) {
+    if (!username) return;
+
+    _chatCurrentUser = username;
+
+    // 每次重新进入聊天，都重新读取云端，获取对方的新消息
+    _chatRoomState = null;
+_chatRoomError = '';
+_chatRoomLoadPromise = null;
+_chatNewIncomingCount = 0;
+    _chatRoomLoadToken++;
+    _chatRoomAutoLoadStarted = false;
+    _chatRoomAutoLoadScheduledKey = '';
+    _chatRoomScrollToBottomOnEnter = true;
+
+    switchTab('chat_room');
+}
+
+// 聊天详情页
+function renderChatRoomView() {
+    const owner = (appData.settings.giteeFilename || '').trim();
+    const peer = _chatCurrentUser;
+
+    // 优先使用当前聊天状态，否则读取本地缓存
+    let state = _chatRoomState;
+
+    if (
+        !state ||
+        state.owner !== owner ||
+        state.peer !== peer
+    ) {
+        const cached = getChatRoomCache(owner, peer);
+
+        state = {
+            owner,
+            peer,
+            remark: cached?.remark || '',
+            remarkPending: !!cached?.remarkPending,
+            messages: cached?.messages || [],
+            ownFileExists: false,
+            loaded: false
+        };
+
+        _chatRoomState = state;
+    }
+
+    const displayName = state.remark || peer;
+    const draft = getChatDraft(owner, peer);
+
+    // 每次进入聊天详情页，只自动读取一次
+    // 每个聊天只自动读取一次
+    // 如果发送过程中暂时无法读取，发送结束后会自动重新安排
+    const autoLoadKey = JSON.stringify([owner, peer]);
+
+    if (
+        !_chatRoomAutoLoadStarted &&
+        _chatRoomAutoLoadScheduledKey !== autoLoadKey
+    ) {
+        _chatRoomAutoLoadScheduledKey = autoLoadKey;
+
+        setTimeout(() => {
+            // 防止旧聊天的定时任务影响新聊天
+            if (_chatRoomAutoLoadScheduledKey !== autoLoadKey) {
+                return;
+            }
+
+            _chatRoomAutoLoadScheduledKey = '';
+
+            // 离开了当前聊天，或者账号发生变化，就不执行旧任务
+            if (
+                currentTab !== 'chat_room' ||
+                _chatCurrentUser !== peer ||
+                (appData.settings.giteeFilename || '').trim() !== owner
+            ) {
+                return;
+            }
+
+            // 正在发送时不启动读取
+            // 不设置已启动标记，发送结束后会重新安排
+            if (_chatSendInFlight) {
+                return;
+            }
+
+            // 只有真正开始读取时才设置完成标记
+            _chatRoomAutoLoadStarted = true;
+            loadChatRoomData(false);
+
+        }, 0);
+    }
+    let messageHtml = '';
+
+    if (state.messages.length > 0) {
+        messageHtml = state.messages.map(message => {
+            const isMine = message.sender === owner;
+            const content = escapeHtml(message.text || '');
+            const dateTime = message.timestamp
+    ? `${formatDateLocal(new Date(Number(message.timestamp)))} ${formatTime(Number(message.timestamp))}`
+    : '';
+
+            let statusHtml = '';
+
+            if (isMine) {
+                if (message.status === 'sending') {
+                    statusHtml = '<span class="text-gray-400">发送中...</span>';
+                } else if (message.status === 'failed') {
+                    statusHtml = `
+                        <button
+                            onclick="retryChatMessage('${escapeHtml(message.id)}')"
+                            class="text-red-400 font-medium active:opacity-60"
+                        >
+                            发送失败 · 点击重试
+                        </button>
+                    `;
+                } else {
+                    statusHtml = '<span class="text-gray-400">已发送</span>';
+                }
+            }
+
+            return `
+                <div class="flex ${isMine ? 'justify-end' : 'justify-start'}">
+                    <div class="max-w-[82%]">
+                        <div class="${
+                            isMine
+                                ? 'bg-blue-500 text-white rounded-2xl rounded-br-md'
+                                : 'bg-white text-gray-700 rounded-2xl rounded-bl-md'
+                        } px-3.5 py-2.5 shadow-sm break-words">
+                            <p class="text-sm whitespace-pre-wrap">${content}</p>
+                        </div>
+
+                        <div class="flex items-center gap-2 text-[10px] mt-1 ${
+                            isMine ? 'justify-end' : 'justify-start'
+                        }">
+                            <span class="text-gray-400">${escapeHtml(dateTime)}</span>
+                            ${statusHtml}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+    } else if (_chatRoomLoadPromise) {
+        messageHtml = `
+            <div class="text-center py-12">
+                <i data-lucide="loader-circle" class="w-7 h-7 mx-auto text-gray-300 animate-spin mb-3"></i>
+                <p class="text-sm text-gray-400">正在读取聊天记录...</p>
+            </div>
+        `;
+
+    } else if (_chatRoomError && !state.loaded) {
+        messageHtml = `
+            <div class="text-center py-12">
+                <i data-lucide="wifi-off" class="w-8 h-8 mx-auto text-gray-300 mb-3"></i>
+                <p class="text-sm text-gray-500">暂时无法读取云端聊天记录</p>
+                <p class="text-xs text-gray-400 mt-1">${escapeHtml(_chatRoomError)}</p>
+                <button onclick="refreshChatRoom()" class="mt-4 px-5 py-2 rounded-xl btn-primary text-sm">
+                    重新读取
+                </button>
+            </div>
+        `;
+
+    } else if (state.loaded) {
+        messageHtml = `
+            <div class="text-center py-12">
+                <i data-lucide="message-circle" class="w-10 h-10 mx-auto text-gray-300 mb-3"></i>
+                <p class="text-sm text-gray-500">还没有聊天记录</p>
+                <p class="text-xs text-gray-400 mt-1">发送第一条消息，开始聊天吧</p>
+            </div>
+        `;
+
+    } else {
+        messageHtml = `
+            <div class="text-center py-12">
+                <i data-lucide="loader-circle" class="w-7 h-7 mx-auto text-gray-300 animate-spin mb-3"></i>
+                <p class="text-sm text-gray-400">正在准备聊天...</p>
+            </div>
+        `;
+    }
+
+    return `
+        <div class="space-y-3 mt-2 pb-6">
+
+            <!-- 顶部导航栏 -->
+            <div class="grid grid-cols-[40px_minmax(0,1fr)_40px] items-center px-1">
+
+                <!-- 返回按钮 -->
+                <button
+                    onclick="goBackFromSubPage()"
+                    class="w-10 h-10 flex items-center justify-center rounded-full text-gray-600 active:bg-gray-100"
+                >
+                    <i data-lucide="chevron-left" class="w-5 h-5"></i>
+                </button>
+
+                <!-- 点击好友名称打开备注设置 -->
+                <button
+                    onclick="openChatRemarkModal()"
+                    class="min-w-0 text-center active:opacity-70 transition-opacity"
+                    title="点击设置好友备注"
+                >
+                    <h2 class="text-base font-bold text-gray-800 truncate">
+                        ${escapeHtml(displayName)}
+                    </h2>
+                    <p class="text-[10px] text-gray-400 mt-0.5">一对一聊天</p>
+                </button>
+
+                <!-- 刷新按钮及状态 -->
+                <div class="flex flex-col items-center justify-center">
+                    <button
+                        id="chat-room-refresh-btn"
+                        onclick="refreshChatRoom()"
+                        ${_chatRoomLoadPromise || _chatSendInFlight ? 'disabled' : ''}
+                        class="w-10 h-10 flex items-center justify-center rounded-full bg-white/80 text-blue-500 active:scale-95 transition-all disabled:opacity-50"
+                        title="刷新聊天记录"
+                    >
+                        ${
+                            _chatRoomLoadPromise
+                                ? '<i data-lucide="loader-circle" class="w-4 h-4 animate-spin"></i>'
+                                : '<i data-lucide="refresh-cw" class="w-4 h-4"></i>'
+                        }
+                    </button>
+
+                    <span class="text-[9px] leading-none mt-1 whitespace-nowrap ${
+                        _chatRoomRefreshStatus === '刷新失败'
+                            ? 'text-orange-500'
+                            : 'text-gray-400'
+                    }">
+                        ${
+                            _chatRoomLoadPromise
+                                ? '正在刷新…'
+                                : escapeHtml(_chatRoomRefreshStatus)
+                        }
+                    </span>
+                </div>
+
+            </div>
+
+            ${
+                _chatRoomError && state.messages.length > 0
+                    ? `
+                        <div class="rounded-xl bg-orange-50 px-3 py-2 text-xs text-orange-600">
+                            云端读取失败，当前显示的是本地缓存：${escapeHtml(_chatRoomError)}
+                        </div>
+                    `
+                    : ''
+            }
+
+            <!-- 聊天消息区域 -->
+<div class="glass-card rounded-2xl p-4 min-h-[260px] relative">
+
+    <!-- 独立滚动的消息区域 -->
+    <div
+        id="chat-message-scroll"
+        class="space-y-3 overflow-y-auto"
+        onscroll="handleChatMessageScroll()"
+        style="max-height: min(52dvh, 520px); min-height: 180px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;"
+    >
+        ${messageHtml}
+    </div>
+
+    <!-- 统一的回到底部按钮：新消息提醒与历史浏览箭头共用 -->
+    <button
+        id="chat-new-message-indicator"
+        onclick="scrollChatToBottom()"
+        class="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 items-center justify-center rounded-full bg-white/95 text-blue-500 text-xs font-medium shadow-lg border border-blue-100 active:scale-95 transition-all duration-200"
+        style="display: none; height: 40px; min-width: 40px; padding: 0 16px;"
+        title="回到最新消息"
+    ></button>
+
+</div>
+
+            <!-- 消息输入区域：保留原有功能 -->
+            <div class="glass-card rounded-2xl p-3">
+                <textarea
+                    id="chat-message-input"
+                    rows="2"
+                    maxlength="2000"
+                    placeholder="输入消息..."
+                    oninput="saveChatDraft(this.value)"
+                    onkeydown="handleChatInputKeydown(event)"
+                    class="w-full resize-none bg-transparent text-sm text-gray-700 outline-none placeholder:text-gray-400"
+                    ${_chatSendInFlight ? 'disabled' : ''}
+                >${escapeHtml(draft)}</textarea>
+
+                <div class="flex items-center justify-between mt-2 pt-2 border-t border-gray-100">
+                    <span class="text-[10px] text-gray-400"></span>
+
+                    <button
+                        onclick="sendChatMessage()"
+                        class="px-5 py-2 rounded-xl btn-primary text-sm font-medium active:opacity-80"
+                        ${_chatSendInFlight ? 'disabled' : ''}
+                    >
+                        ${_chatSendInFlight ? '发送中...' : '发送'}
+                    </button>
+                </div>
+            </div>
+
+        </div>
+    `;
+}
+
+// ==================== 聊天模块：云端文件与备注 ====================
+
+// 生成聊天文件路径：每个发送方只写自己的文件
+// 使用长度前缀区分双方文件名，避免用户名包含分隔符时发生碰撞
+function getChatFilePath(owner, peer) {
+    const fileName = `${owner.length}:${owner}${peer}`;
+    return `chat/${fileName}`;
+}
+
+// 将完整路径作为一个参数编码，与现有图片云端 API 保持一致
+function encodeChatApiPath(path) {
+    return encodeURIComponent(path);
+}
+
+// 获取当前聊天的本地缓存键
+function getChatRoomCacheKey(owner, peer) {
+    const repo = (appData.settings.giteeRepo || '').trim();
+
+    return `life_manager_chat_room_${encodeURIComponent(repo)}_${encodeURIComponent(owner)}_${encodeURIComponent(peer)}`;
+}
+
+// 读取聊天本地缓存
+function getChatRoomCache(owner, peer) {
+    try {
+        const raw = localStorage.getItem(getChatRoomCacheKey(owner, peer));
+        if (!raw) return null;
+
+        const cache = JSON.parse(raw);
+
+        if (
+            !cache ||
+            cache.owner !== owner ||
+            cache.peer !== peer ||
+            !Array.isArray(cache.messages)
+        ) {
+            return null;
+        }
+
+        return cache;
+    } catch (e) {
+        console.warn('聊天缓存读取失败:', e);
+        return null;
+    }
+}
+
+// 保存聊天本地缓存
+function saveChatRoomCache(owner, peer, state) {
+    try {
+        const cache = {
+            owner,
+            peer,
+            remark: state.remark || '',
+            remarkPending: !!state.remarkPending,
+            messages: Array.isArray(state.messages) ? state.messages : [],
+            updatedAt: Date.now()
+        };
+
+        localStorage.setItem(
+            getChatRoomCacheKey(owner, peer),
+            JSON.stringify(cache)
+        );
+
+        return true;
+    } catch (e) {
+        console.warn('聊天缓存保存失败:', e);
+        return false;
+    }
+}
+
+// 创建标准聊天文件结构
+function createChatFileData(owner, peer) {
+    return {
+        type: 'chat_file',
+        version: 1,
+        owner,
+        peer,
+        config: {
+            type: 'config',
+            owner,
+            peer,
+            remark: '',
+            updatedAt: 0
+        },
+        messages: []
+    };
+}
+
+// 验证聊天文件结构
+function validateChatFileData(data, owner, peer) {
+    if (
+        !data ||
+        typeof data !== 'object' ||
+        Array.isArray(data) ||
+        data.type !== 'chat_file' ||
+        data.owner !== owner ||
+        data.peer !== peer ||
+        !data.config ||
+        data.config.type !== 'config' ||
+        data.config.owner !== owner ||
+        data.config.peer !== peer ||
+        !Array.isArray(data.messages)
+    ) {
+        throw new Error('聊天文件结构异常，已停止读取或写入');
+    }
+
+    return data;
+}
+
+// 从 Gitee 读取一个方向的聊天文件
+async function readChatCloudFile(owner, peer) {
+    const { giteeToken, giteeRepo } = appData.settings;
+
+    if (!giteeToken || !giteeRepo) {
+        throw new Error('请先完成 Gitee 云同步配置');
+    }
+
+    const path = getChatFilePath(owner, peer);
+    const url =
+        `https://gitee.com/api/v5/repos/${giteeRepo}/contents/${encodeChatApiPath(path)}` +
+        `?access_token=${encodeURIComponent(giteeToken)}`;
+
+    const response = await fetchUnderMainScheduler(url, {
+        timeout: 10000
+    });
+
+    // 只有明确的 404 才表示文件尚不存在
+    if (response.status === 404) {
+        return {
+            exists: false,
+            data: null,
+            sha: null
+        };
+    }
+
+    if (!response.ok) {
+        let message = '';
+        try {
+            const errorData = await response.json();
+            message = errorData.message || '';
+        } catch (e) {}
+
+        throw new Error(message || `聊天文件读取失败（HTTP ${response.status}）`);
+    }
+
+    
+const fileInfo = await response.json();
+
+// Gitee：不存在的文件路径可能返回 HTTP 200 + 空数组
+// 空数组表示文件尚不存在，可以继续走创建流程
+if (Array.isArray(fileInfo) && fileInfo.length === 0) {
+    return {
+        exists: false,
+        data: null,
+        sha: null
+    };
+}
+
+// 非空数组说明返回的是目录列表，不是目标文件
+if (Array.isArray(fileInfo)) {
+    throw new Error(
+        `Gitee读取响应异常：目标路径返回了目录列表（共${fileInfo.length}项），不是文件信息`
+    );
+}
+
+// 验证单个文件的信息
+if (
+    !fileInfo ||
+    typeof fileInfo !== 'object' ||
+    !fileInfo.sha ||
+    typeof fileInfo.content !== 'string' ||
+    !fileInfo.content.trim()
+) {
+    const fields = (
+        fileInfo && typeof fileInfo === 'object'
+            ? Object.keys(fileInfo).join(', ')
+            : '无有效字段'
+    );
+
+    throw new Error(
+        `Gitee读取响应异常：文件信息不完整，返回字段：${fields || '无'}`
+    );
+}
+
+    let data;
+
+    try {
+        data = await decryptData(fileInfo.content);
+    } catch (e) {
+        throw new Error('聊天文件无法解密，已保留本地缓存');
+    }
+
+    validateChatFileData(data, owner, peer);
+
+    return {
+        exists: true,
+        data,
+        sha: fileInfo.sha
+    };
+}
+
+// 将同一发送方的写入操作排队，避免本设备内同时修改同一个文件
+function enqueueChatWrite(task) {
+    const next = _chatWriteQueue.then(task, task);
+
+    _chatWriteQueue = next.catch(() => {});
+
+    return next;
+}
+
+// 写入聊天文件
+// 每次写入前重新读取云端最新版本，冲突时重新读取并合并
+async function writeChatCloudFile(owner, peer, mutateData) {
+    return enqueueChatWrite(async () => {
+        const { giteeToken, giteeRepo } = appData.settings;
+
+        if (!giteeToken || !giteeRepo) {
+            throw new Error('请先完成 Gitee 云同步配置');
+        }
+
+        const path = getChatFilePath(owner, peer);
+        const url =
+            `https://gitee.com/api/v5/repos/${giteeRepo}/contents/${encodeChatApiPath(path)}`;
+
+        let lastError = null;
+
+        for (let attempt = 1; attempt <= 3; attempt++) {
+            // 每次尝试都重新读取，绝不拿旧 SHA 直接覆盖
+            const latest = await readChatCloudFile(owner, peer);
+
+            const data = latest.exists
+                ? JSON.parse(JSON.stringify(latest.data))
+                : createChatFileData(owner, peer);
+
+            validateChatFileData(data, owner, peer);
+
+            // 只修改调用方指定的字段
+            mutateData(data);
+
+            // 写入前再次验证结构
+            validateChatFileData(data, owner, peer);
+
+            const content = await encryptData(data);
+
+            const body = {
+                access_token: giteeToken,
+                content,
+                message: `Chat update ${owner} - ${new Date().toLocaleString()}`
+            };
+
+            if (latest.exists) {
+                body.sha = latest.sha;
+            }
+
+            const response = await fetchUnderMainScheduler(url, {
+                method: latest.exists ? 'PUT' : 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(body),
+                timeout: 12000
+            });
+
+            if (response.ok) {
+                return {
+                    exists: true,
+                    data,
+                    sha: latest.sha,
+                    created: !latest.exists
+                };
+            }
+
+            let errorMessage = '';
+            try {
+                const errorData = await response.json();
+                errorMessage = errorData.message || '';
+            } catch (e) {}
+
+            lastError = new Error(
+                errorMessage || `聊天文件写入失败（HTTP ${response.status}）`
+            );
+
+            // SHA 冲突或文件已被其他设备创建，重新读取后再合并
+            if (
+                response.status === 409 ||
+                response.status === 422
+            ) {
+                continue;
+            }
+
+            throw lastError;
+        }
+
+        throw lastError || new Error('聊天文件写入失败，请稍后重试');
+    });
+}
+
+// 合并双方聊天记录
+function mergeChatMessages(ownMessages, peerMessages) {
+    const map = new Map();
+
+    [...(ownMessages || []), ...(peerMessages || [])].forEach(message => {
+        if (!message || !message.id) return;
+
+        map.set(message.id, message);
+    });
+
+    return Array.from(map.values()).sort((a, b) => {
+        const timeDiff = Number(a.timestamp || 0) - Number(b.timestamp || 0);
+        if (timeDiff !== 0) return timeDiff;
+
+        const seqDiff = Number(a.seq || 0) - Number(b.seq || 0);
+        if (seqDiff !== 0) return seqDiff;
+
+        return String(a.id).localeCompare(String(b.id));
+    });
+}
+
+// 获取当前聊天的本地草稿
+function getChatDraftKey(owner, peer) {
+    const repo = (appData.settings.giteeRepo || '').trim();
+
+    return `life_manager_chat_draft_${encodeURIComponent(repo)}_${encodeURIComponent(owner)}_${encodeURIComponent(peer)}`;
+}
+
+function getChatDraft(owner, peer) {
+    try {
+        return localStorage.getItem(getChatDraftKey(owner, peer)) || '';
+    } catch (e) {
+        return '';
+    }
+}
+
+// 保存输入框草稿，只保存在本机
+function saveChatDraft(value) {
+    const owner = (appData.settings.giteeFilename || '').trim();
+    const peer = _chatCurrentUser;
+
+    if (!owner || !peer) return;
+
+    try {
+        localStorage.setItem(
+            getChatDraftKey(owner, peer),
+            String(value || '').slice(0, 2000)
+        );
+    } catch (e) {
+        console.warn('聊天草稿保存失败:', e);
+    }
+}
+
+// Enter 发送，Shift + Enter 换行
+function handleChatInputKeydown(event) {
+    if (
+        event.key === 'Enter' &&
+        !event.shiftKey &&
+        !event.isComposing
+    ) {
+        event.preventDefault();
+        sendChatMessage();
+    }
+}
+
+// 生成消息 ID
+function createChatMessageId() {
+    return 'chat_' + Date.now() + '_' +
+        Math.random().toString(36).slice(2, 10);
+}
+
+// 将消息写入自己的聊天文件
+// 通过消息 ID 更新或新增，确保重试不会产生重复消息
+function upsertChatMessage(data, message, failed = false) {
+    const record = {
+        id: message.id,
+        sender: message.sender,
+        text: message.text,
+        timestamp: message.timestamp,
+        seq: message.seq
+    };
+
+    if (failed) {
+        record.failed = true;
+    }
+
+    const index = data.messages.findIndex(item =>
+        item && item.id === message.id
+    );
+
+    if (index >= 0) {
+        data.messages[index] = record;
+    } else {
+        data.messages.push(record);
+    }
+}
+
+// 
+// 同步失败消息留底
+async function persistFailedChatMessage(owner, peer, message, roomState) {
+    const result = await writeChatCloudFile(owner, peer, data => {
+        // 第一条消息创建文件时，同时保存本地待同步备注
+        if (roomState?.remarkPending) {
+            data.config.remark = roomState.remark || '';
+            data.config.updatedAt = Date.now();
+        }
+
+        upsertChatMessage(data, message, true);
+    });
+
+    // 只更新本次发送所属的聊天状态
+    if (
+        roomState &&
+        roomState.owner === owner &&
+        roomState.peer === peer
+    ) {
+        roomState.ownFileExists = result.exists;
+        roomState.remarkPending = false;
+    }
+
+    return result;
+}
+
+// 发送消息；传入 messageId 时表示重试原消息
+async function sendChatMessage(messageId = '') {
+    if (_chatSendInFlight) return;
+
+    const owner = (appData.settings.giteeFilename || '').trim();
+    const peer = _chatCurrentUser;
+
+    // 固定本次发送所属的聊天状态
+    let roomState = _chatRoomState;
+
+    // 如果当前状态对象与当前聊天对象不一致，
+    // 只从当前 owner + peer 对应的本地缓存恢复
+    if (
+        owner &&
+        peer &&
+        (
+            !roomState ||
+            roomState.owner !== owner ||
+            roomState.peer !== peer
+        )
+    ) {
+        const cached = getChatRoomCache(owner, peer);
+
+        roomState = {
+            owner,
+            peer,
+            remark: cached?.remark || '',
+            remarkPending: !!cached?.remarkPending,
+            messages: Array.isArray(cached?.messages)
+                ? cached.messages
+                : [],
+            ownFileExists: false,
+            loaded: false
+        };
+
+        _chatRoomState = roomState;
+    }
+
+    // 最终仍然严格校验当前聊天归属
+    if (
+        !owner ||
+        !peer ||
+        currentTab !== 'chat_room' ||
+        !roomState ||
+        roomState.owner !== owner ||
+        roomState.peer !== peer
+    ) {
+        showToast('聊天信息不完整，暂时无法发送');
+        return;
+    }
+
+    if (_chatRoomLoadPromise) {
+        showToast('聊天记录正在读取，请稍后再发送');
+        return;
+    }
+
+    let message = null;
+
+    // 重试：找到原消息，沿用原 ID、时间和序号
+    if (messageId) {
+        message = roomState.messages.find(item =>
+            item.id === messageId &&
+            item.sender === owner
+        );
+
+        if (!message || message.status !== 'failed') {
+            return;
+        }
+
+    } else {
+        const input = document.getElementById('chat-message-input');
+        const content = String(input?.value || '').trim();
+
+        if (!content) {
+            showToast('请输入消息内容');
+            return;
+        }
+
+        if (content.length > 2000) {
+            showToast('消息内容不能超过 2000 字');
+            return;
+        }
+
+        const ownMessages = roomState.messages.filter(item =>
+            item.sender === owner
+        );
+
+        const maxSeq = ownMessages.reduce((max, item) => {
+            return Math.max(max, Number(item.seq) || 0);
+        }, 0);
+
+        message = {
+            id: createChatMessageId(),
+            sender: owner,
+            text: content,
+            timestamp: Date.now(),
+            seq: maxSeq + 1,
+            status: 'sending'
+        };
+
+        roomState.messages.push(message);
+
+        // 发送后清空当前聊天草稿
+        try {
+            localStorage.removeItem(getChatDraftKey(owner, peer));
+        } catch (e) {}
+
+        saveChatRoomCache(owner, peer, roomState);
+    }
+
+    message.status = 'sending';
+
+    _chatSendInFlight = true;
+
+    // 仅在发送开始时清除当前页面的错误提示
+    if (
+        _chatRoomState === roomState &&
+        _chatCurrentUser === peer
+    ) {
+        _chatRoomError = '';
+    }
+
+    saveChatRoomCache(owner, peer, roomState);
+    updateChatRoomView({ scrollToBottom: true });
+
+    try {
+        // 正常发送：写入不带失败标记的消息
+        const result = await writeChatCloudFile(owner, peer, data => {
+            // 如果备注尚未同步，创建聊天文件时一并写入
+            if (roomState.remarkPending) {
+                data.config.remark = roomState.remark || '';
+                data.config.updatedAt = Date.now();
+            }
+
+            upsertChatMessage(data, message, false);
+        });
+
+        // 发送成功，只在本地标记状态，不把“已发送”写入云端
+        message.status = 'sent';
+
+        roomState.ownFileExists = result.exists;
+        roomState.remarkPending = false;
+
+        saveChatRoomCache(owner, peer, roomState);
+
+        showToast('消息发送成功');
+
+    } catch (e) {
+        console.error('聊天消息发送失败:', e);
+
+        // 先保留本地失败消息，确保网络异常时内容不会丢失
+        message.status = 'failed';
+
+        saveChatRoomCache(owner, peer, roomState);
+
+        // 只有用户仍在本次发送对应的聊天中，才刷新当前页面
+        if (
+            currentTab === 'chat_room' &&
+            _chatCurrentUser === peer &&
+            _chatRoomState === roomState
+        ) {
+            updateChatRoomView();
+        }
+
+        // 再尝试把失败记录写入云端
+        // 即使这一步也失败，本地仍会保留失败消息供用户重试
+        try {
+            await persistFailedChatMessage(
+                owner,
+                peer,
+                message,
+                roomState
+            );
+
+            saveChatRoomCache(owner, peer, roomState);
+
+        } catch (saveError) {
+            console.warn('失败消息留底同步失败:', saveError);
+        }
+
+        showToast(
+            '发送失败：' +
+            String(e?.message || e || '未知错误').slice(0, 120)
+        );
+
+    } finally {
+        _chatSendInFlight = false;
+
+        // 始终保存原聊天的状态，不碰切换后的其他聊天
+        saveChatRoomCache(owner, peer, roomState);
+
+        // 如果当前仍在聊天详情页，刷新当前页面
+        // 这也能让被发送状态暂时跳过的自动读取重新启动
+        if (currentTab === 'chat_room') {
+            updateChatRoomView();
+        }
+    }
+}
+
+// 重试失败消息，继续使用原消息 ID
+function retryChatMessage(messageId) {
+    if (_chatSendInFlight) return;
+
+    sendChatMessage(messageId);
+}
+
+// 读取双方的聊天文件
+async function loadChatRoomData(forceRefresh = false) {
+    const owner = (appData.settings.giteeFilename || '').trim();
+    const peer = _chatCurrentUser;
+    const repo = (appData.settings.giteeRepo || '').trim();
+
+        if (!owner || !peer || !repo) {
+        _chatRoomError = '聊天配置不完整，请检查 Gitee 设置';
+        updateChatRoomView();
+        return false;
+    }
+
+    if (_chatRoomLoadPromise) return _chatRoomLoadPromise;
+    const loadToken = ++_chatRoomLoadToken;
+
+    if (
+        !forceRefresh &&
+        _chatRoomState &&
+        _chatRoomState.owner === owner &&
+        _chatRoomState.peer === peer &&
+        _chatRoomState.loaded
+    ) {
+        return true;
+    }
+    // 首次进入聊天或手动刷新时，读取完成后定位到最新消息
+    const shouldScrollToBottomAfterLoad =
+        forceRefresh || _chatRoomScrollToBottomOnEnter;
+
+    // 本次读取已经接管进入页面的滚动任务
+    _chatRoomScrollToBottomOnEnter = false;
+    const cached = getChatRoomCache(owner, peer);
+
+    if (
+        !_chatRoomState ||
+        _chatRoomState.owner !== owner ||
+        _chatRoomState.peer !== peer
+    ) {
+        _chatRoomState = {
+            owner,
+            peer,
+            remark: cached?.remark || '',
+            remarkPending: !!cached?.remarkPending,
+            messages: cached?.messages || [],
+            ownFileExists: false,
+            loaded: false
+        };
+    }
+
+    _chatRoomError = '';
+
+    _chatRoomLoadPromise = (async () => {
+        try {
+            // 分别读取自己发送和对方发送的文件
+            const [ownFile, peerFile] = await Promise.all([
+                readChatCloudFile(owner, peer),
+                readChatCloudFile(peer, owner)
+            ]);
+
+            // 如果读取期间切换了账号或聊天对象，丢弃旧请求结果
+            if (
+                appData.settings.giteeRepo !== repo ||
+                appData.settings.giteeFilename !== owner ||
+                _chatCurrentUser !== peer
+            ) {
+                return false;
+            }
+
+// 保存读取前的聊天记录，用于识别对方新发来的消息
+const previousRoomState = _chatRoomState;
+
+const hasPreviousSnapshot =
+    previousRoomState &&
+    previousRoomState.owner === owner &&
+    previousRoomState.peer === peer &&
+    (
+        previousRoomState.loaded ||
+        (Array.isArray(previousRoomState.messages) &&
+            previousRoomState.messages.length > 0)
+    );
+
+            // 自己发送的消息：失败记录只在自己这边显示
+const ownMessages = ownFile.exists
+    ? ownFile.data.messages.map(message => ({
+        ...message,
+        status: message.failed ? 'failed' : 'sent'
+    }))
+    : [];
+
+// 对方发送的消息：过滤对方尚未成功发送的失败留底
+const peerMessages = peerFile.exists
+    ? peerFile.data.messages
+        .filter(message => !message.failed)
+        .map(message => ({
+            ...message,
+            status: 'sent'
+        }))
+    : [];
+    
+    // 只统计本次读取中新出现的对方消息
+// 首次进入聊天时加载的历史消息不作为新消息提醒
+if (hasPreviousSnapshot) {
+    const knownPeerMessageIds = new Set(
+        (previousRoomState.messages || [])
+            .filter(message => message.sender === peer)
+            .map(message => message.id)
+    );
+
+    const newIncomingMessages = peerMessages.filter(message =>
+        !knownPeerMessageIds.has(message.id)
+    );
+
+    if (newIncomingMessages.length > 0) {
+        _chatNewIncomingCount += newIncomingMessages.length;
+    }
+}
+
+// 保留本地尚未成功同步到云端的失败消息
+// 也将上次意外中断时遗留的“发送中”恢复为“发送失败”
+const localPendingMessages = (cached?.messages || [])
+    .filter(message =>
+        message.sender === owner &&
+        (
+            message.status === 'failed' ||
+            message.status === 'sending'
+        )
+    )
+    .map(message => ({
+        ...message,
+        status: 'failed'
+    }));
+
+const messages = mergeChatMessages(
+    [...ownMessages, ...localPendingMessages],
+    peerMessages
+);
+
+            // 本地存在尚未写入云端的备注时，优先保留本地备注
+            const keepLocalRemark = !!_chatRoomState.remarkPending;
+
+            _chatRoomState = {
+                owner,
+                peer,
+                remark: keepLocalRemark
+                    ? (_chatRoomState.remark || '')
+                    : (ownFile.exists
+                        ? (ownFile.data.config.remark || '')
+                        : (_chatRoomState.remark || '')),
+                remarkPending: keepLocalRemark,
+                messages,
+                ownFileExists: ownFile.exists,
+                loaded: true
+            };
+
+            saveChatRoomCache(owner, peer, _chatRoomState);
+
+            _chatRoomError = '';
+            return true;
+
+        } catch (e) {
+            console.error('聊天记录读取失败:', e);
+
+            // 读取失败时保留缓存，不把失败误判为空聊天
+            _chatRoomError = e.message || '聊天记录读取失败';
+
+            const oldCache = getChatRoomCache(owner, peer);
+
+            if (oldCache) {
+                _chatRoomState = {
+                    owner,
+                    peer,
+                    remark: oldCache.remark || '',
+                    remarkPending: !!oldCache.remarkPending,
+                    messages: oldCache.messages || [],
+                    ownFileExists: false,
+                    loaded: false
+                };
+            }
+
+            return false;
+
+        } finally {
+            // 只有最新请求才能清理请求状态和刷新页面
+            if (_chatRoomLoadToken === loadToken) {
+                _chatRoomLoadPromise = null;
+
+                if (
+                    currentTab === 'chat_room' &&
+                    _chatCurrentUser === peer
+                ) {
+                    updateChatRoomView({
+                        scrollToBottom: shouldScrollToBottomAfterLoad
+                    });
+                }
+            }
+        }
+    })();
+
+    return _chatRoomLoadPromise;
+}
+
+
+// 手动刷新聊天记录
+function refreshChatRoom() {
+    if (_chatRoomLoadPromise) return;
+
+    // 记录当前聊天对象，防止切换好友后旧请求影响新页面
+    const refreshPeer = _chatCurrentUser;
+
+    // 更新刷新状态
+    _chatRoomRefreshStatus = '正在刷新…';
+
+    // 启动云端读取
+    const refreshPromise = loadChatRoomData(true);
+
+    // 记录本次读取请求的标识
+    const refreshToken = _chatRoomLoadToken;
+
+    // 重新渲染页面，显示刷新动画和状态文案
+    updateChatRoomView();
+
+    Promise.resolve(refreshPromise).then(success => {
+
+        // 防止旧请求影响已经切换的聊天页面
+        if (
+            currentTab !== 'chat_room' ||
+            _chatCurrentUser !== refreshPeer ||
+            _chatRoomLoadToken !== refreshToken
+        ) {
+            return;
+        }
+
+        // 更新最终刷新状态
+        _chatRoomRefreshStatus = success
+            ? '已更新'
+            : '刷新失败';
+
+        // 更新状态后仍然保持在最新消息底部
+        updateChatRoomView({ scrollToBottom: true });
+
+    }).catch(error => {
+
+        console.error('手动刷新聊天记录失败:', error);
+
+        if (
+            currentTab === 'chat_room' &&
+            _chatCurrentUser === refreshPeer &&
+            _chatRoomLoadToken === refreshToken
+        ) {
+            _chatRoomRefreshStatus = '刷新失败';
+
+            // 即使刷新异常，也保持在最新消息底部
+            updateChatRoomView({ scrollToBottom: true });
+        }
+    });
+}
+
+
+
+// 根据当前聊天位置和新消息数量，统一更新底部悬浮按钮
+function updateChatBottomIndicator() {
+    const scroll = document.getElementById('chat-message-scroll');
+    const indicator = document.getElementById('chat-new-message-indicator');
+
+    if (!scroll || !indicator) return;
+
+    const distanceToBottom =
+        scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight;
+
+    const isAtBottom = distanceToBottom < 40;
+
+    // 已经回到底部时，清除新消息数量
+    if (isAtBottom) {
+        _chatNewIncomingCount = 0;
+    }
+
+    // 有新消息，或者正在查看较早的历史记录时，显示同一个按钮
+    const shouldShow =
+        _chatNewIncomingCount > 0 || !isAtBottom;
+
+    if (!shouldShow) {
+        indicator.style.display = 'none';
+        return;
+    }
+
+    indicator.style.display = 'flex';
+
+    if (_chatNewIncomingCount > 0) {
+        // 有新消息时，显示数量提示
+        indicator.textContent = `有 ${_chatNewIncomingCount} 条新消息　↓`;
+        indicator.style.width = 'auto';
+        indicator.style.padding = '0 16px';
+        indicator.title = '查看最新消息';
+    } else {
+        // 仅仅是在翻看历史记录时，只显示一个向下箭头
+        indicator.textContent = '↓';
+        indicator.style.width = '40px';
+        indicator.style.padding = '0';
+        indicator.title = '回到最新消息';
+    }
+}
+
+// 点击统一按钮，平滑回到最新消息
+function scrollChatToBottom() {
+    const scroll = document.getElementById('chat-message-scroll');
+    if (!scroll) return;
+
+    // 点击后立即清除新消息数量
+    _chatNewIncomingCount = 0;
+
+    updateChatBottomIndicator();
+
+    scroll.scrollTo({
+        top: scroll.scrollHeight,
+        behavior: 'smooth'
+    });
+}
+
+// 用户手动滚动时，自动更新底部按钮
+function handleChatMessageScroll() {
+    updateChatBottomIndicator();
+}
+
+// 更新聊天详情页
+function updateChatRoomView(options = {}) {
+    if (currentTab !== 'chat_room') return;
+
+    const page = document.getElementById('page-wrapper-chat_room');
+    if (!page) return;
+
+    const oldScroll = page.querySelector('#chat-message-scroll');
+
+    // 保存更新前的位置
+    const oldScrollTop = oldScroll ? oldScroll.scrollTop : 0;
+
+    // 是否需要主动滚动到底部
+    const shouldScrollToBottom = options.scrollToBottom === true;
+
+    // 重建聊天界面
+    page.innerHTML = renderChatRoomView();
+    updateIcons(page);
+
+    const newScroll = page.querySelector('#chat-message-scroll');
+
+    if (!newScroll) return;
+
+    requestAnimationFrame(() => {
+        if (shouldScrollToBottom) {
+            newScroll.scrollTop = newScroll.scrollHeight;
+
+            // 主动滚到底部后，清除新消息提醒
+            _chatNewIncomingCount = 0;
+
+        } else {
+            // 普通刷新保留原来的阅读位置
+            newScroll.scrollTop = oldScrollTop;
+        }
+
+        // 根据恢复后的位置，重新判断是否显示底部按钮
+        updateChatBottomIndicator();
+    });
+}
+
+// 打开好友备注设置居中弹窗
+function openChatRemarkModal() {
+    const owner = (appData.settings.giteeFilename || '').trim();
+    const peer = _chatCurrentUser;
+
+    const state = _chatRoomState;
+
+    if (
+        !owner ||
+        !peer ||
+        !state ||
+        state.owner !== owner ||
+        state.peer !== peer
+    ) return;
+
+    const html = `
+        <div>
+
+            <!-- 弹窗标题 -->
+            <div class="flex items-center justify-between mb-5">
+                <div>
+                    <h3 class="text-base font-bold text-gray-800">
+                        好友信息
+                    </h3>
+                    <p class="text-xs text-gray-400 mt-1">
+                        设置仅自己可见的好友备注
+                    </p>
+                </div>
+
+                <button
+                    onclick="closeCenterModal()"
+                    class="w-8 h-8 flex items-center justify-center rounded-full bg-gray-100 text-gray-500 active:opacity-60"
+                >
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- 好友原始名称 -->
+            <div class="rounded-xl bg-gray-50 px-3.5 py-3 mb-4">
+                <p class="text-xs text-gray-400 mb-1">好友名称</p>
+                <p class="text-sm font-medium text-gray-700 break-all">
+                    ${escapeHtml(peer)}
+                </p>
+            </div>
+
+            <!-- 好友备注 -->
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">
+                    好友备注
+                    <span class="text-xs font-normal text-gray-400 ml-1">
+                        仅自己可见
+                    </span>
+                </label>
+
+                <input
+                    id="chat-remark-input"
+                    type="text"
+                    maxlength="40"
+                    value="${escapeHtml(state.remark || '')}"
+                    placeholder="给对方设置一个备注"
+                    class="w-full px-3.5 py-3 rounded-xl bg-gray-50 border border-gray-100 text-sm text-gray-700 outline-none focus:border-blue-300"
+                >
+
+                ${
+                    state.remarkPending
+                        ? '<p class="text-[10px] text-orange-400 mt-2">备注暂存在本地，聊天文件创建后会一并保存</p>'
+                        : ''
+                }
+            </div>
+
+            <!-- 保存按钮 -->
+            <button
+                id="chat-remark-save-btn"
+                onclick="saveChatRemark()"
+                class="w-full mt-5 py-3 rounded-xl btn-primary text-sm font-medium active:opacity-80"
+                ${_chatRoomSaving ? 'disabled' : ''}
+            >
+                ${_chatRoomSaving ? '保存中...' : '保存备注'}
+            </button>
+
+        </div>
+    `;
+
+    // 使用 App 统一的居中弹窗
+    openCenterModal(html);
+}
+
+// 保存当前用户自己的备注
+async function saveChatRemark() {
+    if (_chatRoomSaving) return;
+
+    const owner = (appData.settings.giteeFilename || '').trim();
+    const peer = _chatCurrentUser;
+
+    // 固定本次备注操作对应的聊天状态
+    const roomState = _chatRoomState;
+
+    if (
+        !owner ||
+        !peer ||
+        !roomState ||
+        roomState.owner !== owner ||
+        roomState.peer !== peer
+    ) return;
+
+    const input = document.getElementById('chat-remark-input');
+    if (!input) return;
+
+    const remark = input.value.trim().slice(0, 40);
+
+    _chatRoomSaving = true;
+
+    roomState.remark = remark;
+    roomState.remarkPending = true;
+
+    // 先保存本地，确保没有云端文件时备注也不会丢失
+    saveChatRoomCache(owner, peer, roomState);
+    updateChatRoomView();
+
+    try {
+        // 如果自己的聊天文件尚不存在，暂时只保存本地
+        // 等第一条消息创建文件时，再一并写入备注
+        if (roomState.ownFileExists) {
+            const result = await writeChatCloudFile(owner, peer, data => {
+                data.config.remark = remark;
+                data.config.updatedAt = Date.now();
+            });
+
+            roomState.ownFileExists = result.exists;
+            roomState.remarkPending = false;
+        }
+
+        // 如果读取过程中状态对象被替换，
+        // 只更新同一个 owner + peer 对应的新状态
+        if (
+            _chatRoomState &&
+            _chatRoomState.owner === owner &&
+            _chatRoomState.peer === peer
+        ) {
+            _chatRoomState.remark = remark;
+            _chatRoomState.remarkPending = roomState.remarkPending;
+
+            if (roomState.ownFileExists) {
+                _chatRoomState.ownFileExists = true;
+            }
+
+            saveChatRoomCache(owner, peer, _chatRoomState);
+        } else {
+            saveChatRoomCache(owner, peer, roomState);
+        }
+
+        showToast(
+            roomState.remarkPending
+                ? '备注已保存在本地'
+                : '备注保存成功'
+        );
+
+    } catch (e) {
+        console.error('聊天备注保存失败:', e);
+
+        // 云端失败不丢弃本地备注，留待后续同步
+        roomState.remarkPending = true;
+
+        if (
+            _chatRoomState &&
+            _chatRoomState.owner === owner &&
+            _chatRoomState.peer === peer
+        ) {
+            _chatRoomState.remark = remark;
+            _chatRoomState.remarkPending = true;
+            saveChatRoomCache(owner, peer, _chatRoomState);
+        } else {
+            saveChatRoomCache(owner, peer, roomState);
+        }
+
+        showToast('云端保存失败，备注已保存在本地');
+
+    } finally {
+        _chatRoomSaving = false;
+
+        // 保存完成后关闭居中好友信息弹窗
+closeCenterModal();
+
+updateChatRoomView();
+    }
 }
 
 function showAbout() {
@@ -10275,6 +12174,8 @@ saveData();
 
 // ==================== 视图路由 ====================
 const views = {
+    chat: { title: '聊天', subtitle: '一对一交流', render: renderChatListView },
+    chat_room: { title: '聊天详情', subtitle: '一对一交流', render: renderChatRoomView },
     home: { title: '首页', subtitle: '今日概览', render: renderHomeView },
     countdowns: { title: '倒数日', subtitle: '记录重要日子', render: renderCountdownsView },
     finish: { title: '打卡', subtitle: '完成每一件事', render: renderFinishView },
@@ -10775,14 +12676,19 @@ if (previousTab === 'diary_edit' && tab !== 'diary_edit') {
         if (tab === 'menstrual') menstrualViewMonth = new Date();
     }
     if (tab === 'bill') {
-        // 🌟 智能定位到当前周
+    // 月份切换时，保留 changeBillMonth() 已经计算好的周数
+    if (billMonthNavigationInProgress) {
+        billMonthNavigationInProgress = false;
+    } else {
+        // 其他正常进入记账页面的情况，仍然智能定位到当前周
         const today = new Date();
         if (currentMonth.getFullYear() === today.getFullYear() && currentMonth.getMonth() === today.getMonth()) {
             currentBillWeek = Math.min(5, Math.ceil(today.getDate() / 7));
         } else {
-            currentBillWeek = 1; 
+            currentBillWeek = 1;
         }
     }
+}
 
     // 判断是否重绘
     let pageDiv = document.getElementById('page-wrapper-' + tab);
@@ -10935,7 +12841,9 @@ const SUB_PAGE_ROUTES = {
     'installments': 'bill',
     'goals': 'bill',
     'diary_edit': 'note',   // 🌟 新增
-    'diary_detail': 'note'  // 🌟 新增
+    'diary_detail': 'note', // 🌟 新增
+    'chat': 'home',
+    'chat_room': 'chat'
 };
 
 // 🌟 统一处理子页面返回（供按钮点击或物理返回触发）
