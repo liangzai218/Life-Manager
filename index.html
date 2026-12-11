@@ -29,7 +29,7 @@
     <style>
         :root { --bg-color: #F0F4F8; --accent-color: #3B82F6; --glass-bg: rgba(255, 255, 255, 0.6); --glass-border: rgba(255, 255, 255, 0.4); }
         * { -webkit-tap-highlight-color: transparent; touch-action: manipulation; box-sizing: border-box; }
-        html { font-size: 14px; background: linear-gradient(135deg, #E8F0F8 0%, #F5F7FA 50%, #EDF2F7 100%); }
+        html { font-size: 13.2px; background: linear-gradient(135deg, #E8F0F8 0%, #F5F7FA 50%, #EDF2F7 100%); }
         html, body { margin: 0; padding: 0; }
         body { background: transparent; font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'STHeiti', 'Segoe UI', sans-serif; color: #2D3748; min-height: 100vh; padding-bottom: 12px; overflow-x: hidden; }
      
@@ -39,7 +39,26 @@
         .nav-btn { transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); padding: 8px 0; cursor: pointer; }
         .nav-btn:active { transform: scale(0.92); }
         .active-tab { background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%); color: white !important; box-shadow: 0 3px 12px rgba(59, 130, 246, 0.35); }
-        .page-content { animation: fadeIn 0.35s ease-out; transform: translate3d(0, 0, 0); will-change: transform; }
+        
+
+.page-content {
+    animation: pageLayerReveal 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+    transform-origin: center top;
+    will-change: auto;
+}
+
+@keyframes pageLayerReveal {
+    from {
+        opacity: 0;
+        transform: translateY(5px) scale(0.985);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+
         @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
         .fullscreen-modal { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.5); z-index: 1000; display: flex; align-items: flex-end; justify-content: center; opacity: 0; visibility: hidden; transition: all 0.3s ease; }
         .fullscreen-modal.active { opacity: 1; visibility: visible; }
@@ -68,52 +87,128 @@
         .toggle.active::after { transform: translateX(22px); }
         .sync-progress-container { margin-top: 8px; display: none; }
         
-        /* ==================== 全局同步提示（毛玻璃三态胶囊） ==================== */
-#global-sync-indicator {
+        /* ==================== 全局顶部提示容器 ==================== */
+#global-indicator-stack {
     position: fixed;
     top: calc(env(safe-area-inset-top, 0px) + 12px);
     left: 50%;
-    transform: translate(-50%, -16px) scale(0.96);
+    transform: translateX(-50%);
+    z-index: 99999;
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+
+    width: max-content;
+    max-width: calc(100vw - 24px);
+    pointer-events: none;
+}
+
+/* 同步提示和新消息提示共用同一套胶囊样式 */
+.global-top-indicator {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 6px;
-    padding: 8px 16px;
+
+    max-width: 100%;
+    max-height: 0;
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+
+    overflow: hidden;
+    white-space: nowrap;
+
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.25);
     border-radius: 20px;
+
     font-size: 13px;
     font-weight: 500;
     color: #fff;
-    z-index: 99999;
+
     opacity: 0;
+    visibility: hidden;
+    transform: translateY(-16px) scale(0.96);
     pointer-events: none;
+
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
-    border: 1px solid rgba(255, 255, 255, 0.25);
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
-    transition: opacity 0.35s cubic-bezier(0.34, 1.4, 0.64, 1),
-                transform 0.35s cubic-bezier(0.34, 1.4, 0.64, 1),
-                background 0.35s ease,
-                box-shadow 0.35s ease;
-}
-#global-sync-indicator.show {
-    opacity: 1;
-    transform: translate(-50%, 0) scale(1);
-}
-#global-sync-indicator[data-state="syncing"] { background: rgba(59, 130, 246, 0.92); }
-#global-sync-indicator[data-state="success"] { background: rgba(34, 197, 94, 0.92); }
-#global-sync-indicator[data-state="error"]   { background: rgba(239, 68, 68, 0.92); }
 
-/* 图标动画：syncing 呼吸，success/error 弹跳 */
+    transition:
+        opacity 0.35s cubic-bezier(0.34, 1.4, 0.64, 1),
+        transform 0.35s cubic-bezier(0.34, 1.4, 0.64, 1),
+        background 0.35s ease,
+        box-shadow 0.35s ease,
+        max-height 0.35s ease,
+        padding 0.35s ease,
+        border-width 0.35s ease;
+}
+
+/* 显示状态 */
+.global-top-indicator.show {
+    max-height: 48px;
+    padding: 8px 16px;
+    border-width: 1px;
+
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0) scale(1);
+}
+
+/* 两条提示同时显示时，第二条自动排在第一条下方 */
+.global-top-indicator.show + .global-top-indicator.show {
+    margin-top: 6px;
+}
+
+/* 同步提示的三种状态颜色 */
+#global-sync-indicator[data-state="syncing"] {
+    background: rgba(59, 130, 246, 0.92);
+}
+
+#global-sync-indicator[data-state="success"] {
+    background: rgba(34, 197, 94, 0.92);
+}
+
+#global-sync-indicator[data-state="error"] {
+    background: rgba(239, 68, 68, 0.92);
+}
+
+/* 新消息提示使用粉色渐变，与云同步提示区分 */
+#global-chat-indicator {
+    background: linear-gradient(135deg, #F472B6 0%, #EC4899 100%);
+}
+
+/* 只有新消息提示可以点击 */
+#global-chat-indicator.show {
+    pointer-events: auto;
+    cursor: pointer;
+}
+
+#global-chat-indicator span {
+    display: block;
+    max-width: calc(100vw - 76px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* 图标动画：同步中呼吸，同步完成/失败弹跳 */
 #global-sync-indicator[data-state="syncing"] svg {
     animation: syncCloudBreathe 1.6s ease-in-out infinite;
 }
+
 #global-sync-indicator[data-state="success"] svg,
 #global-sync-indicator[data-state="error"] svg {
     animation: syncIconPop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
+
 @keyframes syncCloudBreathe {
     0%, 100% { opacity: 0.75; transform: scale(1); }
     50%      { opacity: 1;    transform: scale(1.12); }
 }
+
 @keyframes syncIconPop {
     0%   { transform: scale(0.4); opacity: 0; }
     60%  { transform: scale(1.15); opacity: 1; }
@@ -282,6 +377,252 @@ html, body { scrollbar-width: none !important; -ms-overflow-style: none !importa
 .diary-lined-paper.dark-bg {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100%25' height='30px'%3E%3Cdefs%3E%3ClinearGradient id='d1' gradientUnits='userSpaceOnUse' x1='0' y1='0' x2='100%25' y2='0'%3E%3Cstop offset='0' stop-color='rgba(255,255,255,0)'/%3E%3Cstop offset='0.08' stop-color='rgba(255,255,255,0.12)'/%3E%3Cstop offset='0.92' stop-color='rgba(255,255,255,0.12)'/%3E%3Cstop offset='1' stop-color='rgba(255,255,255,0)'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cline x1='0' y1='29' x2='100%25' y2='29' stroke='url(%23d1)' stroke-width='0.8'/%3E%3C/svg%3E");
 }
+
+/* 聊天图片：保持原图比例，限制最大显示尺寸 */
+.chat-image-frame {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    max-width: 150px;
+    max-height: 150px;
+    flex-shrink: 0;
+    vertical-align: top;
+    line-height: 0;
+}
+
+.chat-image-frame img {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 150px;
+    max-height: 150px;
+    object-fit: contain;
+}
+
+/* ===== 星月精灵聊天气泡 ===== */
+
+.chat-skin-bubble {
+    position: relative;
+    isolation: isolate;
+    overflow: visible;
+    min-width: 76px;
+    padding: 17px 13px 11px;
+    border: 1px solid;
+    border-radius: 20px 20px 20px 8px;
+    box-shadow:
+        0 3px 9px rgba(100, 130, 180, .09),
+        inset 0 1px 0 rgba(255, 255, 255, .9);
+    line-height: 1.6;
+}
+
+.chat-skin-theirs {
+    color: #53677F;
+    background:
+        radial-gradient(circle at 12% 12%, rgba(255,255,255,.95), transparent 38%),
+        linear-gradient(145deg, #F0F7FF 0%, #DFECFA 100%);
+    border-color: #C7DDF4;
+    border-radius: 20px 20px 20px 8px;
+}
+
+.chat-skin-mine {
+    color: #4F5C83;
+    background:
+        radial-gradient(circle at 88% 10%, rgba(255,255,255,.9), transparent 38%),
+        linear-gradient(145deg, #F0EBFF 0%, #DDE7FF 100%);
+    border-color: #C9C9F2;
+    border-radius: 20px 20px 8px 20px;
+}
+
+.chat-mascot {
+    position: absolute;
+    z-index: 3;
+    width: 36px;
+    height: 36px;
+    top: -13px;
+    pointer-events: none;
+    filter: drop-shadow(0 2px 2px rgba(80, 90, 130, .13));
+}
+
+.chat-skin-theirs .chat-mascot {
+    left: -4px;
+}
+
+.chat-skin-mine .chat-mascot {
+    right: -4px;
+}
+
+.chat-skin-sparkle {
+    position: absolute;
+    top: 3px;
+    right: 10px;
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: #E8B95F;
+    opacity: .9;
+    pointer-events: none;
+}
+
+.chat-skin-mine .chat-skin-sparkle {
+    color: #9C91D9;
+}
+
+.chat-skin-bottom-star {
+    display: block;
+    text-align: right;
+    height: 7px;
+    margin-top: 1px;
+    font-size: 8px;
+    letter-spacing: 2px;
+    line-height: 7px;
+    color: #A7BBD5;
+    opacity: .85;
+    pointer-events: none;
+}
+
+.chat-skin-mine .chat-skin-bottom-star {
+    color: #A49BD8;
+}
+
+/* ==================== 聊天详情页：全屏空间布局 ==================== */
+
+#page-wrapper-chat_room {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    height: calc(
+        100dvh
+        - env(safe-area-inset-top, 0px)
+        - 16px
+        - 68px
+    );
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+/* 聊天详情页：锁定整个页面，只允许消息列表内部滚动 */
+html.chat-room-active,
+body.chat-room-active {
+    width: 100%;
+    height: 100dvh;
+    overflow: hidden !important;
+    overscroll-behavior: none;
+}
+
+body.chat-room-active {
+    min-height: 100dvh;
+    padding-bottom: 0 !important;
+}
+
+#page-wrapper-chat_room .chat-room-layout {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    box-sizing: border-box;
+}
+
+#page-wrapper-chat_room .chat-room-layout > * {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+/* 顶部导航栏：缩小高度，保持原有宽度 */
+#page-wrapper-chat_room .chat-room-header {
+    flex: 0 0 28px;
+    min-height: 28px;
+}
+
+/* 返回按钮：宽度不变，只缩小高度 */
+#page-wrapper-chat_room .chat-room-header > button:first-child {
+    width: 36px !important;
+    height: 30px !important;
+}
+
+/* 刷新按钮：宽度不变，只缩小高度 */
+#page-wrapper-chat_room #chat-room-refresh-btn {
+    width: 36px !important;
+    height: 30px !important;
+}
+
+/* 刷新状态改为横向排列 */
+#page-wrapper-chat_room .chat-room-header > div:last-child {
+    flex-direction: row !important;
+    gap: 6px;
+}
+
+#page-wrapper-chat_room .chat-room-header > div:last-child > span {
+    margin-top: 0 !important;
+}
+
+/* 聊天框：占据页面所有剩余空间 */
+#page-wrapper-chat_room .chat-room-messages {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0 !important;
+    max-width: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-sizing: border-box;
+}
+
+/* 消息列表：跟随聊天框自动伸缩 */
+#page-wrapper-chat_room #chat-message-scroll {
+    flex: 1 1 0;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    height: 100%;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow-x: hidden;
+    overflow-y: auto;
+    box-sizing: border-box;
+}
+
+/* 消息气泡：限制宽度，防止长内容溢出 */
+#page-wrapper-chat_room .chat-skin-bubble {
+    width: fit-content;
+    max-width: 100%;
+    min-width: 76px;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+/* 气泡内部内容允许收缩和换行 */
+#page-wrapper-chat_room .chat-skin-bubble > .relative {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+/* 图片等媒体内容不能撑破气泡 */
+#page-wrapper-chat_room .chat-skin-bubble img,
+#page-wrapper-chat_room .chat-skin-bubble video {
+    max-width: 100%;
+    height: auto;
+}
+
+/* 输入区域保持自身高度，不参与挤压 */
+#page-wrapper-chat_room .chat-room-composer {
+    flex: 0 0 auto;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 0;
+    box-sizing: border-box;
+}
+
+/* 输入法弹出时，取消聊天页高度过渡，避免输入框抖动 */
+#page-wrapper-chat_room.keyboard-open {
+    transition: none !important;
+}
     </style>
 </head>
 <body>
@@ -326,28 +667,70 @@ html, body { scrollbar-width: none !important; -ms-overflow-style: none !importa
 
     <div id="toast" class="toast"></div>
 <!-- 全屏图片预览 -->
-<div id="image-lightbox" class="fixed inset-0 z-[99999] bg-black/95 hidden flex-col items-center justify-center overflow-hidden" onclick="if(window._hasGestured) return; hideImagePreview();" style="touch-action: none; user-select: none;">
-    
-    <!-- 🌟 新增：顶部页码指示器 -->
-    <div id="lightbox-counter" class="absolute text-white/80 text-sm font-medium tracking-widest z-[100000] transition-opacity duration-300" style="top: calc(env(safe-area-inset-top, 0px) + 24px);">
+<div id="image-lightbox"
+     class="fixed inset-0 z-[99999] bg-black/95 hidden flex-col items-center justify-center overflow-hidden"
+     onclick="if(window._hasGestured) return; hideImagePreview();"
+     style="touch-action: none; user-select: none;">
+
+    <!-- 页码指示器 -->
+    <div id="lightbox-counter"
+         class="absolute text-white/80 text-sm font-medium tracking-widest z-[100000] transition-opacity duration-300"
+         style="top: calc(env(safe-area-inset-top, 0px) + 24px);">
         1 / 1
     </div>
 
-    <!-- 图片容器 -->
-    <img id="lightbox-img" class="max-w-full max-h-full object-contain cursor-grab active:cursor-grabbing" onclick="event.stopPropagation()" style="will-change: transform, translate; transform-origin: center center; transition: opacity 0.2s;">
-    
-    <!-- 悬浮关闭按钮（高对比白底，图标修复） -->
-    <button class="absolute text-gray-800 p-3 bg-white/90 rounded-full active:bg-white z-[100000] shadow-xl flex items-center justify-center border border-gray-100" 
-            style="top: calc(env(safe-area-inset-top, 0px) + 20px); right: 20px; width: 44px; height: 44px;" 
+    <!-- 静态图片 -->
+    <img id="lightbox-img"
+         class="max-w-full max-h-full object-contain cursor-grab active:cursor-grabbing"
+         onclick="event.stopPropagation()"
+         style="will-change: transform, translate; transform-origin: center center; transition: opacity 0.2s;">
+
+    <!-- 动态照片视频 -->
+    <video id="lightbox-video"
+           class="hidden max-w-full max-h-full object-contain"
+           controls
+           playsinline
+           webkit-playsinline
+           onclick="event.stopPropagation()"
+           style="max-width:100vw; max-height:100vh;">
+    </video>
+
+    <!-- 动态照片播放按钮 -->
+    <button id="lightbox-motion-play"
+            class="hidden absolute bottom-12 left-1/2 -translate-x-1/2 z-[100001] w-14 h-14 rounded-full bg-white/90 text-gray-900 shadow-xl flex items-center justify-center active:scale-95 transition-transform"
+            onclick="event.stopPropagation(); playPreviewMotion();">
+        <i data-lucide="play" class="w-7 h-7" style="pointer-events:none;"></i>
+    </button>
+
+    <!-- 关闭按钮 -->
+    <button class="absolute text-gray-800 p-3 bg-white/90 rounded-full active:bg-white z-[100000] shadow-xl flex items-center justify-center border border-gray-100"
+            style="top: calc(env(safe-area-inset-top, 0px) + 20px); right: 20px; width: 44px; height: 44px;"
             onclick="event.stopPropagation(); hideImagePreview(false);">
-        <i data-lucide="x" class="w-6 h-6" style="pointer-events: none;"></i>
+        <i data-lucide="x" class="w-6 h-6" style="pointer-events:none;"></i>
     </button>
 </div>
     
-    <!-- 全局云同步提示 -->
-<div id="global-sync-indicator" data-state="syncing">
-    <i data-lucide="cloud" class="w-4 h-4"></i>
-    <span id="sync-indicator-text">正在同步数据，请勿退出...</span>
+    <!-- 全局顶部提示：同步状态 + 聊天新消息 -->
+<div id="global-indicator-stack">
+
+    <!-- 原有云同步提示 -->
+    <div
+        id="global-sync-indicator"
+        class="global-top-indicator"
+        data-state="syncing"
+    >
+        <i data-lucide="cloud" class="w-4 h-4"></i>
+        <span id="sync-indicator-text">正在同步数据，请勿退出...</span>
+    </div>
+
+    <!-- 聊天新消息提示 -->
+    <div
+        id="global-chat-indicator"
+        class="global-top-indicator"
+        role="button"
+        tabindex="0"
+    ></div>
+
 </div>
 
     <!-- 全新的居中财务卡片 -->
@@ -1172,59 +1555,147 @@ let _rafId = null;
 
 let _previewImages = [];
 let _previewIndex = 0;
-let _startSwipeX = 0; // 用于记录横向滑动
+let _startSwipeX = 0;
+
+// 当前预览的动态照片媒体
+let _previewMotionMedia = null;
+
+// 停止并清理当前视频
+function resetPreviewMotionPlayback() {
+    const video = document.getElementById('lightbox-video');
+    const img = document.getElementById('lightbox-img');
+    const playButton = document.getElementById('lightbox-motion-play');
+
+    if (video) {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+        video.classList.add('hidden');
+    }
+
+    if (img) {
+        img.classList.remove('hidden');
+    }
+
+    if (playButton) {
+        playButton.classList.add('hidden');
+    }
+
+    _previewMotionMedia = null;
+}
+
+// 播放当前动态照片
+async function playPreviewMotion() {
+    const video = document.getElementById('lightbox-video');
+    const img = document.getElementById('lightbox-img');
+    const playButton = document.getElementById('lightbox-motion-play');
+
+    if (!video || !_previewMotionMedia?.motionVideoBase64) return;
+
+    video.src = _previewMotionMedia.motionVideoBase64;
+
+    video.onended = () => {
+        video.pause();
+        video.classList.add('hidden');
+        img?.classList.remove('hidden');
+        playButton?.classList.remove('hidden');
+    };
+
+    video.onerror = () => {
+        video.pause();
+        video.classList.add('hidden');
+        img?.classList.remove('hidden');
+        playButton?.classList.remove('hidden');
+        showToast('动态照片播放失败');
+    };
+
+    img?.classList.add('hidden');
+    playButton?.classList.add('hidden');
+    video.classList.remove('hidden');
+
+    try {
+        await video.play();
+    } catch (e) {
+        video.classList.add('hidden');
+        img?.classList.remove('hidden');
+        playButton?.classList.remove('hidden');
+        showToast('暂时无法播放动态照片');
+    }
+}
 
 async function showImagePreview(imagesJson, index = 0) {
     const box = document.getElementById('image-lightbox');
     const img = document.getElementById('lightbox-img');
+
     if (!box || !img) return;
 
     // 解析图片数组（兼容传入单个 src 的情况）
     try {
-        _previewImages = typeof imagesJson === 'string' ? JSON.parse(imagesJson.replace(/&quot;/g, '"')) : imagesJson;
-    } catch(e) {
-        _previewImages = [imagesJson]; // 兜底
+        _previewImages = typeof imagesJson === 'string'
+            ? JSON.parse(imagesJson.replace(/&quot;/g, '"'))
+            : imagesJson;
+    } catch (e) {
+        _previewImages = [imagesJson];
     }
+
     _previewIndex = index;
 
-    // 彻底清理旧监听
+    resetPreviewMotionPlayback();
+
+    // 清理旧监听
     img.removeEventListener('touchstart', _onTouchStart);
     img.removeEventListener('touchmove', _onTouchMove);
     window.removeEventListener('touchend', _onTouchEnd);
-    window.removeEventListener('touchcancel', _onTouchEnd); 
-    
-    // 重置状态
-    _currentScale = 1; _targetScale = 1;
-    _currentX = 0; _currentY = 0; _targetX = 0; _targetY = 0;
-    _isDragging = false; _isPinching = false;
+    window.removeEventListener('touchcancel', _onTouchEnd);
+
+    // 重置缩放状态
+    _currentScale = 1;
+    _targetScale = 1;
+    _currentX = 0;
+    _currentY = 0;
+    _targetX = 0;
+    _targetY = 0;
+    _isDragging = false;
+    _isPinching = false;
     window._hasGestured = false;
-    
-    img.style.transform = `translate3d(0px, 0px, 0px) scale(1)`;
-    img.style.transition = 'none'; // 切图时取消过渡
-    img.style.opacity = '0'; // 先透明，加载完再显示
-    
+
+    img.style.transform = 'translate3d(0px, 0px, 0px) scale(1)';
+    img.style.transition = 'none';
+    img.style.opacity = '0';
+
     box.classList.remove('hidden');
     box.style.display = 'flex';
     img.style.touchAction = 'none';
-    
-    try { history.pushState({ page: currentTab, lightbox: true }, '', ''); } catch(e) {}
-    setTimeout(() => { updateIcons(box); }, 50);
 
-    // 绑定新事件
+    try {
+        history.pushState({ page: currentTab, lightbox: true }, '', '');
+    } catch (e) {}
+
+    setTimeout(() => {
+        updateIcons(box);
+    }, 50);
+
+    // 绑定手势
     img.addEventListener('touchstart', _onTouchStart, { passive: false });
     img.addEventListener('touchmove', _onTouchMove, { passive: false });
     window.addEventListener('touchend', _onTouchEnd);
     window.addEventListener('touchcancel', _onTouchEnd);
 
-    // 🌟 加载当前索引的图片
     await loadPreviewImage(_previewIndex);
 }
 
 async function loadPreviewImage(index) {
     if (index < 0 || index >= _previewImages.length) return;
+
     const img = document.getElementById('lightbox-img');
     const counter = document.getElementById('lightbox-counter');
-    
+    const playButton = document.getElementById('lightbox-motion-play');
+    const video = document.getElementById('lightbox-video');
+
+    if (!img) return;
+
+    resetPreviewMotionPlayback();
+
     // 更新计数器
     if (counter) {
         if (_previewImages.length > 1) {
@@ -1236,39 +1707,95 @@ async function loadPreviewImage(index) {
     }
 
     const imgId = _previewImages[index];
-    // 从本地 AssetEngine 获取 Base64
-    const base64 = await AssetEngine.getLocal(imgId);
+
+    let media = null;
+    let base64 = null;
+
+    // 聊天图片使用完整媒体缓存
+    if (
+        typeof imgId === 'string' &&
+        imgId.startsWith('chat_img_')
+    ) {
+        const owner = (appData.settings.giteeFilename || '').trim();
+        const peer = _chatCurrentUser;
+
+        media = await AssetEngine.getMediaLocal(imgId);
+
+        // 本地没有时，从云端读取
+        if (!media && owner && peer) {
+            try {
+                media = await fetchChatImageFromCloud(
+                    owner,
+                    peer,
+                    imgId
+                );
+            } catch (e) {
+                console.warn('动态照片读取失败:', e);
+            }
+        }
+
+        // 防止切换图片过程中旧请求覆盖新图片
+        if (_previewIndex !== index) return;
+
+        base64 = media?.imageBase64 || null;
+
+    } else {
+        // 其他模块继续使用原来的图片读取方式
+        base64 = await AssetEngine.getLocal(imgId);
+    }
+
+    if (_previewIndex !== index) return;
+
     if (base64) {
         img.src = base64;
     } else {
-        // 兜底：如果是直接传的 URL
-        img.src = imgId; 
+        img.src = imgId;
     }
-    
-    // 渐显
+
+    // 如果存在动态视频，显示播放按钮
+    if (
+        media &&
+        media.motionVideoBase64 &&
+        video &&
+        playButton
+    ) {
+        _previewMotionMedia = media;
+        playButton.classList.remove('hidden');
+    }
+
+    img.classList.remove('hidden');
     img.style.opacity = '1';
 }
 
 function hideImagePreview(isFromPop = false) {
     if (!isFromPop && history.state && history.state.lightbox) {
-        try { history.back(); } catch(e) {}
+        try {
+            history.back();
+        } catch (e) {}
         return;
     }
 
     const box = document.getElementById('image-lightbox');
     const img = document.getElementById('lightbox-img');
+
     if (!box || !img) return;
-    
+
     box.classList.add('hidden');
     box.style.display = 'none';
+
     img.src = '';
-    
+
+    resetPreviewMotionPlayback();
+
     img.removeEventListener('touchstart', _onTouchStart);
     img.removeEventListener('touchmove', _onTouchMove);
     window.removeEventListener('touchend', _onTouchEnd);
     window.removeEventListener('touchcancel', _onTouchEnd);
-    
-    if (_rafId) { cancelAnimationFrame(_rafId); _rafId = null; }
+
+    if (_rafId) {
+        cancelAnimationFrame(_rafId);
+        _rafId = null;
+    }
 }
 
 // ------------------ 手势与动画引擎 ------------------
@@ -1472,6 +1999,19 @@ let _chatCurrentUser = '';
 let _chatUserCache = null;
 let _chatScanPromise = null;
 let _chatScanError = '';
+let _chatUserRefreshStatus = 'idle';
+
+// ==================== 聊天全局未读提醒状态 ====================
+let _chatUnreadState = null;
+let _chatUnreadStateAccountKey = '';
+let _chatUnreadCheckPromise = null;
+let _chatUnreadCheckTimer = null;
+let _chatUnreadLastSuccess = 0;
+
+// 顶部新消息通知队列
+let _chatUnreadNotificationQueue = [];
+let _chatUnreadNotificationActive = '';
+let _chatUnreadNotificationTimer = null;
 
 // ==================== 聊天详情状态 ====================
 let _chatRoomState = null;
@@ -1482,12 +2022,22 @@ let _chatRoomLoadToken = 0;
 let _chatNewIncomingCount = 0;
 let _chatRoomAutoLoadStarted = false;
 let _chatRoomScrollToBottomOnEnter = false;
+// 用户主动滚动的操作版本号
+let _chatRoomUserScrollVersion = 0;
+
+// 首次进入聊天时，等待定位完成后再显示消息区域
+let _chatRoomInitialPositionPending = false;
 let _chatRoomAutoLoadScheduledKey = '';
 let _chatRoomError = '';
 let _chatRoomSaving = false;
-let _chatRoomRefreshStatus = '';
+let _chatRoomRefreshStatus = 'idle';
 let _chatSendInFlight = false;
 let _chatWriteQueue = Promise.resolve();
+
+// 聊天图片状态
+let _chatPendingImage = null;
+let _chatImagePreparing = false;
+let _chatImagePrepareToken = 0;
         let billViewMode = 'daily';
         let currentMonth = new Date();
        let noteType = 'text';
@@ -1897,7 +2447,7 @@ countdownCardHtml = `
     ${countdownCardHtml}
     
     <!-- 今日支出卡片 -->
-<div class="glass-card p-3 rounded-xl flex flex-col justify-center items-center" style="background: rgba(254, 242, 242, 0.85); border-color: rgba(254, 202, 202, 0.5);">
+<div onclick="switchTab('bill')" class="glass-card p-3 rounded-xl flex flex-col justify-center items-center cursor-pointer active:scale-95 transition-transform" style="background: rgba(254, 242, 242, 0.85); border-color: rgba(254, 202, 202, 0.5);">
     <div class="h-[40px] flex items-center justify-center w-full overflow-hidden">
         <p class="font-bold text-red-500 truncate px-1" style="font-size: clamp(1.2rem, 4.5vw, 1.6rem); line-height: 1;">¥${toPlainNumber(todayExpense)}</p>
     </div>
@@ -1905,14 +2455,13 @@ countdownCardHtml = `
 </div>
 
 <!-- 经期状态卡片 -->
-<div class="glass-card p-3 rounded-xl flex flex-col justify-center items-center" style="background: rgba(253, 242, 248, 0.85); border-color: rgba(251, 207, 232, 0.5);">
+<div onclick="switchTab('menstrual')" class="glass-card p-3 rounded-xl flex flex-col justify-center items-center cursor-pointer active:scale-95 transition-transform" style="background: rgba(253, 242, 248, 0.85); border-color: rgba(251, 207, 232, 0.5);">
     <div class="h-[40px] flex items-center justify-center w-full overflow-hidden">
         ${menstrualBigHtml}
     </div>
     <p class="text-[11px] text-gray-500 mt-1">经期状态</p>
 </div>
     </div>
-    
     ${pendingTasks.length > 0 ? `
     <div class="glass-card p-4 rounded-2xl">
         <div class="flex justify-between items-center mb-3">
@@ -1975,14 +2524,15 @@ countdownCardHtml = `
     <!-- 首页消息入口 -->
     <div onclick="switchTab('chat')" class="glass-card p-4 rounded-2xl flex items-center justify-between cursor-pointer active:scale-[0.98] transition-transform">
         <div class="flex items-center gap-3 min-w-0">
-            <div class="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0" style="background: rgba(59, 130, 246, 0.10);">
-                <i data-lucide="message-circle" class="w-5 h-5 text-blue-500"></i>
+            <div class="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 text-white shadow-sm" style="background: linear-gradient(135deg, #F472B6 0%, #EC4899 100%);">
+                <i data-lucide="message-square-heart" class="w-5 h-5"></i>
             </div>
             <div class="min-w-0">
-                <p class="text-sm font-bold text-gray-800">消息</p>
-                <p class="text-[11px] text-gray-400 mt-1">和好友聊一聊</p>
+                <p class="text-xm font-bold text-gray-800">留言板</p>
+                
             </div>
         </div>
+        ${renderChatUnreadBadgeHtml()}
         <i data-lucide="chevron-right" class="w-4 h-4 text-gray-400 flex-shrink-0"></i>
     </div>
 
@@ -6636,15 +7186,17 @@ async function showStatsModal(type = 'category') {
             return `<div style="width: ${percent}%; background-color: ${color};" class="h-full transition-all duration-500"></div>`;
         }).join('');
 
-        percentLabelsHtml = chartArray.map((item) => {
+        // 百分比标签：均匀分布，避免小占比分类发生文字重叠
+        percentLabelsHtml = chartArray.map((item, index) => {
             const percent = (item.amount / currentTotal) * 100;
             const displayPercent = (percent > 0 && percent < 1) ? '<1' : percent.toFixed(0);
+            const color = item.isOther ? GRAY_COLOR : getColor(item.name, index);
+
             return `
-                <div style="width: ${percent}%; position: relative;">
-                    <div class="absolute left-1/2 -translate-x-[calc(50%-1.5px)] top-1 flex items-baseline whitespace-nowrap text-gray-500">
-                        <span class="text-[9px] font-bold tracking-tighter">${displayPercent}</span>
-                        <span class="text-[7px] font-medium ml-[0.5px]">%</span>
-                    </div>
+                <div class="flex-1 min-w-0 flex items-center justify-center whitespace-nowrap text-gray-500">
+                    <span class="w-1.5 h-1.5 rounded-full mr-0.5 flex-shrink-0"
+                          style="background-color: ${color};"></span>
+                    <span class="text-[9px] font-bold tracking-tighter">${displayPercent}%</span>
                 </div>
             `;
         }).join('');
@@ -7462,6 +8014,527 @@ function saveChatUserCache(users) {
     }
 }
 
+// ==================== 聊天全局未读提醒 ====================
+
+// 获取当前账号对应的未读状态存储键
+function getChatUnreadStorageKey(repo, filename) {
+    return `life_manager_chat_unread_${encodeURIComponent(repo)}_${encodeURIComponent(filename)}`;
+}
+
+// 获取当前账号的未读状态
+function getChatUnreadState() {
+    const repo = (appData.settings.giteeRepo || '').trim();
+    const filename = (appData.settings.giteeFilename || '').trim();
+    const accountKey = `${repo}::${filename}`;
+
+    // 切换账号或仓库时，切换对应的未读状态
+    if (_chatUnreadStateAccountKey !== accountKey) {
+        _chatUnreadStateAccountKey = accountKey;
+        _chatUnreadState = null;
+
+        // 清理上一个账号遗留的通知
+        if (_chatUnreadNotificationTimer) {
+            clearTimeout(_chatUnreadNotificationTimer);
+            _chatUnreadNotificationTimer = null;
+        }
+
+        _chatUnreadNotificationQueue = [];
+        _chatUnreadNotificationActive = '';
+
+        const notification = document.getElementById('global-chat-indicator');
+        if (notification) {
+            notification.classList.remove('show');
+            notification.onclick = null;
+        }
+    }
+
+    if (_chatUnreadState) return _chatUnreadState;
+
+    if (!repo || !filename) {
+        _chatUnreadState = {
+            repo,
+            filename,
+            contacts: {}
+        };
+        return _chatUnreadState;
+    }
+
+    try {
+        const raw = localStorage.getItem(
+            getChatUnreadStorageKey(repo, filename)
+        );
+
+        if (raw) {
+            const saved = JSON.parse(raw);
+
+            if (
+                saved &&
+                saved.repo === repo &&
+                saved.filename === filename &&
+                saved.contacts &&
+                typeof saved.contacts === 'object'
+            ) {
+                _chatUnreadState = saved;
+                return _chatUnreadState;
+            }
+        }
+    } catch (e) {
+        console.warn('聊天未读状态读取失败:', e);
+    }
+
+    _chatUnreadState = {
+        repo,
+        filename,
+        contacts: {}
+    };
+
+    return _chatUnreadState;
+}
+
+// 保存当前账号的未读状态
+function saveChatUnreadState() {
+    const state = getChatUnreadState();
+
+    if (!state.repo || !state.filename) return false;
+
+    try {
+        localStorage.setItem(
+            getChatUnreadStorageKey(state.repo, state.filename),
+            JSON.stringify(state)
+        );
+        return true;
+    } catch (e) {
+        console.warn('聊天未读状态保存失败:', e);
+        return false;
+    }
+}
+
+// 统计所有联系人的未读消息总数
+function getChatUnreadTotal() {
+    const state = getChatUnreadState();
+
+    return Object.values(state.contacts).reduce((total, item) => {
+        return total + Math.max(0, Number(item?.unreadCount) || 0);
+    }, 0);
+}
+
+// 首页未读角标 HTML
+function renderChatUnreadBadgeHtml() {
+    const total = getChatUnreadTotal();
+    const displayText = total > 99 ? '99+' : String(total);
+
+    return `
+        <span
+            id="home-chat-unread-badge"
+            class="min-w-[20px] h-5 px-1.5 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center flex-shrink-0${total > 0 ? '' : ' hidden'}"
+        >${displayText}</span>
+    `;
+}
+
+// 更新已经渲染出来的首页角标
+function updateChatUnreadUI() {
+    const badge = document.getElementById('home-chat-unread-badge');
+    if (!badge) return;
+
+    const total = getChatUnreadTotal();
+
+    badge.textContent = total > 99 ? '99+' : String(total);
+    badge.classList.toggle('hidden', total <= 0);
+}
+
+// 获取某个联系人的消息序号快照
+function getChatUnreadSnapshot(messages, sender) {
+    const validMessages = (messages || []).filter(message =>
+        message &&
+        message.sender === sender &&
+        !message.failed &&
+        message.status !== 'failed'
+    );
+
+    const lastSeq = validMessages.reduce((max, message) => {
+        return Math.max(max, Number(message.seq) || 0);
+    }, 0);
+
+    const lastSeqIds = validMessages
+        .filter(message => (Number(message.seq) || 0) === lastSeq)
+        .map(message => String(message.id || ''))
+        .filter(Boolean);
+
+    return {
+        lastSeq,
+        lastSeqIds: Array.from(new Set(lastSeqIds))
+    };
+}
+
+// 合并序号快照，避免旧数据覆盖较新的游标
+function mergeChatUnreadSnapshot(oldCursor, newSnapshot) {
+    const oldSeq = Number(oldCursor?.lastSeq) || 0;
+    const newSeq = Number(newSnapshot?.lastSeq) || 0;
+
+    if (newSeq > oldSeq) {
+        return {
+            lastSeq: newSeq,
+            lastSeqIds: newSnapshot.lastSeqIds || []
+        };
+    }
+
+    if (newSeq === oldSeq) {
+        return {
+            lastSeq: oldSeq,
+            lastSeqIds: Array.from(new Set([
+                ...(oldCursor?.lastSeqIds || []),
+                ...(newSnapshot?.lastSeqIds || [])
+            ]))
+        };
+    }
+
+    return {
+        lastSeq: oldSeq,
+        lastSeqIds: oldCursor?.lastSeqIds || []
+    };
+}
+
+// 找出相对于上次检查真正新增的消息
+function getChatNewMessagesSince(messages, cursor) {
+    const lastSeq = Number(cursor?.lastSeq) || 0;
+    const lastSeqIds = new Set(cursor?.lastSeqIds || []);
+
+    return (messages || []).filter(message => {
+        if (!message || message.failed || message.status === 'failed') {
+            return false;
+        }
+
+        const seq = Number(message.seq) || 0;
+        const id = String(message.id || '');
+
+        if (seq > lastSeq) return true;
+
+        // 兼容同一序号下出现多条消息的情况
+        if (
+            lastSeq > 0 &&
+            seq === lastSeq &&
+            id &&
+            !lastSeqIds.has(id)
+        ) {
+            return true;
+        }
+
+        return false;
+    });
+}
+
+// 从通知队列中移除指定联系人
+function removeChatUnreadNotification(peer) {
+    _chatUnreadNotificationQueue =
+        _chatUnreadNotificationQueue.filter(item => item !== peer);
+
+    if (_chatUnreadNotificationActive === peer) {
+        if (_chatUnreadNotificationTimer) {
+            clearTimeout(_chatUnreadNotificationTimer);
+            _chatUnreadNotificationTimer = null;
+        }
+
+        const el = document.getElementById('global-chat-indicator');
+
+        if (el) {
+            el.classList.remove('show');
+            el.onclick = null;
+        }
+
+        _chatUnreadNotificationActive = '';
+
+        setTimeout(showNextChatUnreadNotification, 360);
+    }
+}
+
+// 隐藏当前顶部新消息通知
+function dismissChatUnreadNotification(peer) {
+    if (_chatUnreadNotificationActive !== peer) return;
+
+    if (_chatUnreadNotificationTimer) {
+        clearTimeout(_chatUnreadNotificationTimer);
+        _chatUnreadNotificationTimer = null;
+    }
+
+    const el = document.getElementById('global-chat-indicator');
+
+    if (el) {
+        el.classList.remove('show');
+        el.onclick = null;
+    }
+
+    _chatUnreadNotificationActive = '';
+
+    // 等上一条退场后，再显示下一条
+    setTimeout(showNextChatUnreadNotification, 360);
+}
+
+
+// 显示下一条排队的新消息通知
+function showNextChatUnreadNotification() {
+    if (_chatUnreadNotificationActive) return;
+    if (document.visibilityState !== 'visible') return;
+
+    const el = document.getElementById('global-chat-indicator');
+    if (!el) return;
+
+    // 本轮最多检查原队列中的数量，避免当前聊天联系人
+    // 被重新放回队列后造成无限循环
+    const queueLength = _chatUnreadNotificationQueue.length;
+
+    for (let i = 0; i < queueLength; i++) {
+        const peer = _chatUnreadNotificationQueue.shift();
+
+        const state = getChatUnreadState();
+        const unread = state.contacts[peer];
+
+        // 已经读完的联系人不再弹出通知
+        if (!unread || Number(unread.unreadCount) <= 0) {
+            continue;
+        }
+
+        // 如果正在查看这个联系人的聊天页，暂时保留通知队列项
+        if (
+            currentTab === 'chat_room' &&
+            _chatCurrentUser === peer
+        ) {
+            _chatUnreadNotificationQueue.push(peer);
+            continue;
+        }
+
+        const owner = (appData.settings.giteeFilename || '').trim();
+        const cached = getChatRoomCache(owner, peer);
+        const label = (cached?.remark || '').trim() || peer;
+
+        _chatUnreadNotificationActive = peer;
+
+        el.innerHTML = `
+            <i data-lucide="message-circle" class="w-4 h-4 flex-shrink-0"></i>
+            <span class="truncate">收到新消息 · ${escapeHtml(label)}</span>
+        `;
+
+        updateIcons(el);
+
+        // 点击通知直接进入对应联系人的聊天详情
+        el.onclick = () => {
+            dismissChatUnreadNotification(peer);
+            openChatRoom(peer);
+        };
+
+        void el.offsetWidth;
+        el.classList.add('show');
+
+        // 4 秒后自动消失
+        _chatUnreadNotificationTimer = setTimeout(() => {
+            dismissChatUnreadNotification(peer);
+        }, 4000);
+
+        return;
+    }
+}
+
+
+// 将新消息通知加入队列
+function enqueueChatUnreadNotification(peer) {
+    if (!peer) return;
+
+    if (
+        _chatUnreadNotificationActive === peer ||
+        _chatUnreadNotificationQueue.includes(peer)
+    ) {
+        return;
+    }
+
+    _chatUnreadNotificationQueue.push(peer);
+    showNextChatUnreadNotification();
+}
+
+// 将指定联系人的消息标记为已读
+function markChatPeerRead(peer, peerMessages) {
+    if (!peer) return;
+
+    const state = getChatUnreadState();
+    const oldCursor = state.contacts[peer] || {};
+
+    const snapshot = getChatUnreadSnapshot(peerMessages, peer);
+    const merged = mergeChatUnreadSnapshot(oldCursor, snapshot);
+
+    state.contacts[peer] = {
+        lastSeq: merged.lastSeq,
+        lastSeqIds: merged.lastSeqIds,
+        unreadCount: 0
+    };
+
+    saveChatUnreadState();
+    updateChatUnreadUI();
+
+    // 清除该联系人的排队通知
+    removeChatUnreadNotification(peer);
+}
+
+// 执行一轮全局新消息检查
+function checkChatUnread() {
+    if (_chatUnreadCheckPromise) return _chatUnreadCheckPromise;
+
+    const owner = (appData.settings.giteeFilename || '').trim();
+    const repo = (appData.settings.giteeRepo || '').trim();
+    const token = (appData.settings.giteeToken || '').trim();
+
+    if (!owner || !repo || !token) {
+        return Promise.resolve(false);
+    }
+
+    _chatUnreadCheckPromise = (async () => {
+        let hadError = false;
+
+        try {
+            // 复用现有联系人缓存，不需要每次重新扫描仓库
+            const scanSuccess = await loadChatUsers(false);
+
+            if (!scanSuccess) hadError = true;
+
+            const cache = getChatUserCache();
+            const users = cache?.users || [];
+
+            const state = getChatUnreadState();
+
+            // 逐个联系人读取，不同时发起大量请求
+            for (const peer of users) {
+                if (!peer) continue;
+
+                // 当前正在查看的聊天交给详情页自己的新消息逻辑处理
+                if (
+                    currentTab === 'chat_room' &&
+                    _chatCurrentUser === peer
+                ) {
+                    continue;
+                }
+
+                try {
+                    const peerFile = await readChatCloudFile(peer, owner);
+
+                    // 请求期间如果切换了账号或仓库，丢弃本轮结果
+                    if (
+                        appData.settings.giteeFilename !== owner ||
+                        appData.settings.giteeRepo !== repo ||
+                        appData.settings.giteeToken !== token
+                    ) {
+                        return false;
+                    }
+
+                    const peerMessages = peerFile.exists
+                        ? (peerFile.data.messages || []).filter(message =>
+                            message.sender === peer && !message.failed
+                        )
+                        : [];
+
+                    const snapshot = getChatUnreadSnapshot(
+                        peerMessages,
+                        peer
+                    );
+
+                    const oldCursor = state.contacts[peer];
+
+                    // 第一次检查该联系人，只建立历史消息基准，不提醒旧消息
+                    if (!oldCursor) {
+                        state.contacts[peer] = {
+                            lastSeq: snapshot.lastSeq,
+                            lastSeqIds: snapshot.lastSeqIds,
+                            unreadCount: 0
+                        };
+
+                        saveChatUnreadState();
+                        continue;
+                    }
+
+                    const newMessages = getChatNewMessagesSince(
+                        peerMessages,
+                        oldCursor
+                    );
+
+                    const merged = mergeChatUnreadSnapshot(
+                        oldCursor,
+                        snapshot
+                    );
+
+                    const oldUnread = Math.max(
+                        0,
+                        Number(oldCursor.unreadCount) || 0
+                    );
+
+                    state.contacts[peer] = {
+                        lastSeq: merged.lastSeq,
+                        lastSeqIds: merged.lastSeqIds,
+                        unreadCount: oldUnread + newMessages.length
+                    };
+
+                    saveChatUnreadState();
+
+                    if (newMessages.length > 0) {
+                        updateChatUnreadUI();
+                        enqueueChatUnreadNotification(peer);
+                    }
+
+                } catch (e) {
+                    hadError = true;
+                    console.warn(
+                        `检查联系人 ${peer} 的新消息失败:`,
+                        e
+                    );
+                }
+            }
+
+            // 只有联系人扫描和所有消息读取都成功，才更新成功检查时间
+            if (!hadError) {
+                _chatUnreadLastSuccess = Date.now();
+            }
+
+            updateChatUnreadUI();
+            return !hadError;
+
+        } catch (e) {
+            console.warn('全局聊天未读检查失败:', e);
+            return false;
+
+        } finally {
+            _chatUnreadCheckPromise = null;
+        }
+    })();
+
+    return _chatUnreadCheckPromise;
+}
+
+// 启动前台新消息检查
+function startChatUnreadMonitor() {
+    if (document.visibilityState !== 'visible') return;
+
+    if (!_chatUnreadCheckTimer) {
+        _chatUnreadCheckTimer = setInterval(() => {
+            if (document.visibilityState === 'visible') {
+                checkChatUnread();
+            }
+        }, 3 * 60 * 1000);
+    }
+
+    // 启动时检查一次；从后台回来超过 1 分钟也立即补查
+    if (
+        !_chatUnreadLastSuccess ||
+        Date.now() - _chatUnreadLastSuccess > 60 * 1000
+    ) {
+        checkChatUnread();
+    }
+
+    showNextChatUnreadNotification();
+}
+
+// 页面进入后台时暂停定时检查
+function pauseChatUnreadMonitor() {
+    if (_chatUnreadCheckTimer) {
+        clearInterval(_chatUnreadCheckTimer);
+        _chatUnreadCheckTimer = null;
+    }
+}
+
 // 生成聊天列表内容
 function renderChatUserListHtml() {
     const cache = _chatUserCache || getChatUserCache();
@@ -7517,39 +8590,52 @@ function renderChatUserListHtml() {
     `).join('');
 }
 
+// 更新联系人列表刷新按钮
+function updateChatUserRefreshButton() {
+    const button = document.getElementById('chat-refresh-btn');
+    if (!button) return;
+
+    const isLoading =
+        !!_chatScanPromise ||
+        _chatUserRefreshStatus === 'loading';
+
+    button.disabled = isLoading;
+
+    button.classList.remove(
+        'bg-white/80',
+        'bg-green-500',
+        'bg-red-500',
+        'text-blue-500',
+        'text-white'
+    );
+
+    if (_chatUserRefreshStatus === 'success') {
+        button.classList.add('bg-green-500', 'text-white');
+    } else if (_chatUserRefreshStatus === 'error') {
+        button.classList.add('bg-red-500', 'text-white');
+    } else {
+        button.classList.add('bg-white/80', 'text-blue-500');
+    }
+
+    button.innerHTML = `
+        <i
+            data-lucide="refresh-cw"
+            class="w-4 h-4 ${isLoading ? 'animate-spin' : ''}"
+        ></i>
+    `;
+
+    updateIcons(button);
+}
+
 // 更新聊天列表区域
 function updateChatUserList() {
     const list = document.getElementById('chat-user-list');
-    if (!list) return;
-
-    list.innerHTML = renderChatUserListHtml();
-    updateIcons(list);
-
-    const status = document.getElementById('chat-user-status');
-    if (status) {
-        const cache = _chatUserCache || getChatUserCache();
-
-        if (_chatScanPromise) {
-            status.textContent = '正在检查仓库用户...';
-        } else if (_chatScanError) {
-            status.textContent = '刷新失败，保留上次列表';
-        } else if (cache?.date === getTodayStr()) {
-            status.textContent = '今日列表已更新';
-        } else if (cache) {
-            status.textContent = '显示上次缓存列表';
-        } else {
-            status.textContent = '等待读取用户列表';
-        }
+    if (list) {
+        list.innerHTML = renderChatUserListHtml();
+        updateIcons(list);
     }
 
-    const refreshBtn = document.getElementById('chat-refresh-btn');
-    if (refreshBtn) {
-        refreshBtn.disabled = !!_chatScanPromise;
-        refreshBtn.innerHTML = _chatScanPromise
-            ? '<i data-lucide="loader-circle" class="w-4 h-4 animate-spin"></i>'
-            : '<i data-lucide="refresh-cw" class="w-4 h-4"></i>';
-        updateIcons(refreshBtn);
-    }
+    updateChatUserRefreshButton();
 }
 
 // 扫描 Gitee 仓库根目录中的用户文件
@@ -7661,7 +8747,29 @@ async function loadChatUsers(forceRefresh = false) {
 function refreshChatUsers() {
     if (_chatScanPromise) return;
 
-    loadChatUsers(true);
+    _chatUserRefreshStatus = 'loading';
+    updateChatUserRefreshButton();
+
+    const refreshPromise = loadChatUsers(true);
+
+    Promise.resolve(refreshPromise).then(success => {
+        // 离开联系人列表后，不再更新旧页面的刷新状态
+        if (currentTab !== 'chat') return;
+
+        _chatUserRefreshStatus = success
+            ? 'success'
+            : 'error';
+
+        updateChatUserRefreshButton();
+
+    }).catch(error => {
+        console.error('刷新联系人列表失败:', error);
+
+        if (currentTab !== 'chat') return;
+
+        _chatUserRefreshStatus = 'error';
+        updateChatUserRefreshButton();
+    });
 }
 
 // 聊天列表页面
@@ -7689,7 +8797,7 @@ function renderChatListView() {
                     <span>返回</span>
                 </button>
 
-                <h2 class="text-base font-bold text-gray-800">消息</h2>
+                <h2 class="text-base font-bold text-gray-800">好友列表</h2>
 
                 <button
                     id="chat-refresh-btn"
@@ -7701,10 +8809,9 @@ function renderChatListView() {
                 </button>
             </div>
 
-            <div class="flex items-center justify-between px-1">
-                <p class="text-xs text-gray-400">选择好友，开始一对一聊天</p>
-                <span id="chat-user-status" class="text-[10px] text-gray-400">等待读取用户列表</span>
-            </div>
+            <div class="px-1">
+    <p class="text-xs text-gray-400">选择好友，开始聊天</p>
+</div>
 
             <div id="chat-user-list" class="space-y-2">
                 ${renderChatUserListHtml()}
@@ -7715,24 +8822,37 @@ function renderChatListView() {
 }
 
 
+
 // 打开聊天详情页
 function openChatRoom(username) {
     if (!username) return;
 
+    // 终止上一个聊天对象尚未完成的图片压缩任务
+    _chatImagePrepareToken++;
+    _chatPendingImage = null;
+    _chatImagePreparing = false;
+
     _chatCurrentUser = username;
+
+    // 如果当前显示的通知正好属于即将进入的联系人，立即隐藏
+    if (_chatUnreadNotificationActive === username) {
+        dismissChatUnreadNotification(username);
+    }
 
     // 每次重新进入聊天，都重新读取云端，获取对方的新消息
     _chatRoomState = null;
-_chatRoomError = '';
-_chatRoomLoadPromise = null;
-_chatNewIncomingCount = 0;
+    _chatRoomError = '';
+    _chatRoomLoadPromise = null;
+    _chatNewIncomingCount = 0;
     _chatRoomLoadToken++;
     _chatRoomAutoLoadStarted = false;
     _chatRoomAutoLoadScheduledKey = '';
     _chatRoomScrollToBottomOnEnter = true;
+_chatRoomInitialPositionPending = true;
 
-    switchTab('chat_room');
+switchTab('chat_room');
 }
+
 
 // 聊天详情页
 function renderChatRoomView() {
@@ -7811,6 +8931,32 @@ function renderChatRoomView() {
         messageHtml = state.messages.map(message => {
             const isMine = message.sender === owner;
             const content = escapeHtml(message.text || '');
+
+const isImageMessage =
+    message.type === 'image' && !!message.imageId;
+
+const messageContentHtml = isImageMessage
+    ? `
+        <div class="chat-image-frame relative">
+            <img
+                data-chat-image-id="${escapeHtml(message.imageId)}"
+                src=""
+                alt="聊天图片"
+                loading="eager"
+                onclick="showImagePreview('${escapeHtml(message.imageId)}', 0)"
+                class="hidden w-full h-full rounded-lg object-contain cursor-pointer active:scale-[0.98] transition-transform"
+            >
+
+            <span class="chat-motion-badge hidden absolute top-2 right-2 w-8 h-8 rounded-full bg-black/55 text-white flex items-center justify-center pointer-events-none">
+                <i data-lucide="play" class="w-4 h-4"></i>
+            </span>
+
+            <div class="chat-image-fallback hidden text-xs text-gray-400 py-4 px-3">
+                图片暂时无法加载
+            </div>
+        </div>
+    `
+    : `<p class="text-sm whitespace-pre-wrap">${content}</p>`;
             const dateTime = message.timestamp
     ? `${formatDateLocal(new Date(Number(message.timestamp)))} ${formatTime(Number(message.timestamp))}`
     : '';
@@ -7834,15 +8980,66 @@ function renderChatRoomView() {
                 }
             }
 
-            return `
-                <div class="flex ${isMine ? 'justify-end' : 'justify-start'}">
-                    <div class="max-w-[82%]">
-                        <div class="${
-                            isMine
-                                ? 'bg-blue-500 text-white rounded-2xl rounded-br-md'
-                                : 'bg-white text-gray-700 rounded-2xl rounded-bl-md'
-                        } px-3.5 py-2.5 shadow-sm break-words">
-                            <p class="text-sm whitespace-pre-wrap">${content}</p>
+            const bubbleMascotHtml = isMine
+                ? `
+                    <svg class="chat-mascot" viewBox="0 0 52 52" aria-hidden="true">
+                        <ellipse cx="26" cy="45" rx="17" ry="4" fill="#8099D8" opacity=".16"/>
+                        <path d="M12 17 C7 3 19 3 23 14 C27 5 41 5 39 19"
+                              fill="#C5B5F5" stroke="#A28BDD" stroke-width="1.5"/>
+                        <path d="M17 16 C14 8 19 7 22 16 M31 16 C34 9 38 11 36 18"
+                              fill="#F8EFFF"/>
+                        <circle cx="26" cy="29" r="17" fill="#E8DCFF"
+                                stroke="#B49BEA" stroke-width="1.5"/>
+                        <ellipse cx="26" cy="35" rx="9" ry="6" fill="#FFF8FF"/>
+                        <circle cx="20" cy="27" r="1.7" fill="#66527D"/>
+                        <circle cx="32" cy="27" r="1.7" fill="#66527D"/>
+                        <path d="M24 32 Q26 34 28 32" fill="none"
+                              stroke="#8B6B9E" stroke-width="1.5" stroke-linecap="round"/>
+                        <circle cx="16" cy="32" r="3" fill="#F4AFCB" opacity=".75"/>
+                        <circle cx="36" cy="32" r="3" fill="#F4AFCB" opacity=".75"/>
+                        <path d="M39 10 L41 5 L43 10 L48 12 L43 14 L41 19 L39 14 L35 12 Z"
+                              fill="#FFD978"/>
+                    </svg>
+                `
+                : `
+                    <svg class="chat-mascot" viewBox="0 0 52 52" aria-hidden="true">
+                        <ellipse cx="26" cy="45" rx="17" ry="4" fill="#A8A0B1" opacity=".16"/>
+                        <path d="M14 20 C4 5 14 0 22 17 C29 0 43 5 38 22"
+                              fill="#F4D6C9" stroke="#D7AFA0" stroke-width="1.5"/>
+                        <path d="M15 17 C10 7 15 6 20 18 M32 17 C38 7 40 12 36 20"
+                              fill="#FFF0E8"/>
+                        <circle cx="26" cy="30" r="17" fill="#FFE9DD"
+                                stroke="#E3BDAE" stroke-width="1.5"/>
+                        <ellipse cx="26" cy="36" rx="9" ry="6" fill="#FFF9F4"/>
+                        <circle cx="20" cy="28" r="1.7" fill="#795B55"/>
+                        <circle cx="32" cy="28" r="1.7" fill="#795B55"/>
+                        <path d="M24 33 Q26 35 28 33" fill="none"
+                              stroke="#A4776C" stroke-width="1.5" stroke-linecap="round"/>
+                        <circle cx="16" cy="33" r="3" fill="#F5A6A1" opacity=".75"/>
+                        <circle cx="36" cy="33" r="3" fill="#F5A6A1" opacity=".75"/>
+                        <path d="M10 12 L12 7 L14 12 L19 14 L14 16 L12 21 L10 16 L5 14 Z"
+                              fill="#F6C96D"/>
+                    </svg>
+                `;
+
+                        return `
+                <div class="flex w-full ${isMine ? 'justify-end' : 'justify-start'}">
+                    <div class="w-fit max-w-[82%] min-w-0 flex flex-col ${
+                        isMine ? 'items-end' : 'items-start'
+                    }">
+                        <div class="chat-skin-bubble ${
+                            isMine ? 'chat-skin-mine' : 'chat-skin-theirs'
+                        }">
+                            <span class="chat-skin-sparkle" aria-hidden="true">
+                                ${isMine ? '✦　˚' : '˚　✧'}
+                            </span>
+                            ${bubbleMascotHtml}
+                            <div class="relative z-10 min-w-0 max-w-full break-words">
+                                ${messageContentHtml}
+                            </div>
+                            <span class="chat-skin-bottom-star" aria-hidden="true">
+                                ${isMine ? '♡　✧' : '✧　♡'}
+                            </span>
                         </div>
 
                         <div class="flex items-center gap-2 text-[10px] mt-1 ${
@@ -7894,11 +9091,12 @@ function renderChatRoomView() {
         `;
     }
 
+
     return `
-        <div class="space-y-3 mt-2 pb-6">
+        <div class="chat-room-layout">
 
             <!-- 顶部导航栏 -->
-            <div class="grid grid-cols-[40px_minmax(0,1fr)_40px] items-center px-1">
+            <div class="chat-room-header grid grid-cols-[40px_minmax(0,1fr)_40px] items-center px-1">
 
                 <!-- 返回按钮 -->
                 <button
@@ -7917,37 +9115,29 @@ function renderChatRoomView() {
                     <h2 class="text-base font-bold text-gray-800 truncate">
                         ${escapeHtml(displayName)}
                     </h2>
-                    <p class="text-[10px] text-gray-400 mt-0.5">一对一聊天</p>
                 </button>
 
-                <!-- 刷新按钮及状态 -->
-                <div class="flex flex-col items-center justify-center">
-                    <button
-                        id="chat-room-refresh-btn"
-                        onclick="refreshChatRoom()"
-                        ${_chatRoomLoadPromise || _chatSendInFlight ? 'disabled' : ''}
-                        class="w-10 h-10 flex items-center justify-center rounded-full bg-white/80 text-blue-500 active:scale-95 transition-all disabled:opacity-50"
-                        title="刷新聊天记录"
-                    >
-                        ${
-                            _chatRoomLoadPromise
-                                ? '<i data-lucide="loader-circle" class="w-4 h-4 animate-spin"></i>'
-                                : '<i data-lucide="refresh-cw" class="w-4 h-4"></i>'
-                        }
-                    </button>
-
-                    <span class="text-[9px] leading-none mt-1 whitespace-nowrap ${
-                        _chatRoomRefreshStatus === '刷新失败'
-                            ? 'text-orange-500'
-                            : 'text-gray-400'
-                    }">
-                        ${
-                            _chatRoomLoadPromise
-                                ? '正在刷新…'
-                                : escapeHtml(_chatRoomRefreshStatus)
-                        }
-                    </span>
-                </div>
+                <!-- 刷新按钮 -->
+<div class="flex items-center justify-center">
+    <button
+        id="chat-room-refresh-btn"
+        onclick="refreshChatRoom()"
+        ${_chatRoomLoadPromise || _chatSendInFlight || _chatRoomRefreshStatus === 'loading' ? 'disabled' : ''}
+        class="w-9 h-9 rounded-xl flex items-center justify-center shadow-sm active:scale-95 transition-transform disabled:opacity-70 ${
+            _chatRoomRefreshStatus === 'success'
+                ? 'bg-green-500 text-white'
+                : _chatRoomRefreshStatus === 'error'
+                    ? 'bg-red-500 text-white'
+                    : 'bg-white/80 text-blue-500'
+        }"
+        title="刷新聊天记录"
+    >
+        <i
+            data-lucide="refresh-cw"
+            class="w-4 h-4 ${_chatRoomRefreshStatus === 'loading' || _chatRoomLoadPromise ? 'animate-spin' : ''}"
+        ></i>
+    </button>
+</div>
 
             </div>
 
@@ -7962,17 +9152,36 @@ function renderChatRoomView() {
             }
 
             <!-- 聊天消息区域 -->
-<div class="glass-card rounded-2xl p-4 min-h-[260px] relative">
+<div class="chat-room-messages glass-card rounded-2xl py-3 px-2 relative">
+
+    ${
+        _chatRoomInitialPositionPending
+            ? `
+                <div
+                    id="chat-initial-loading"
+                    class="absolute inset-0 z-20 flex items-center justify-center pointer-events-none"
+                >
+                    <div class="flex items-center gap-2 text-gray-400">
+                        <i data-lucide="loader-circle" class="w-5 h-5 animate-spin"></i>
+                        <span class="text-xs">正在同步最新消息...</span>
+                    </div>
+                </div>
+            `
+            : ''
+    }
 
     <!-- 独立滚动的消息区域 -->
     <div
         id="chat-message-scroll"
         class="space-y-3 overflow-y-auto"
         onscroll="handleChatMessageScroll()"
-        style="max-height: min(52dvh, 520px); min-height: 180px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;"
+        onwheel="markChatRoomUserScroll()"
+        ontouchmove="markChatRoomUserScroll()"
+        style="padding: 10px 0; box-sizing: border-box; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; visibility: ${_chatRoomInitialPositionPending ? 'hidden' : 'visible'};"
     >
         ${messageHtml}
     </div>
+
 
     <!-- 统一的回到底部按钮：新消息提醒与历史浏览箭头共用 -->
     <button
@@ -7985,31 +9194,121 @@ function renderChatRoomView() {
 
 </div>
 
-            <!-- 消息输入区域：保留原有功能 -->
-            <div class="glass-card rounded-2xl p-3">
-                <textarea
-                    id="chat-message-input"
-                    rows="2"
-                    maxlength="2000"
-                    placeholder="输入消息..."
-                    oninput="saveChatDraft(this.value)"
-                    onkeydown="handleChatInputKeydown(event)"
-                    class="w-full resize-none bg-transparent text-sm text-gray-700 outline-none placeholder:text-gray-400"
-                    ${_chatSendInFlight ? 'disabled' : ''}
-                >${escapeHtml(draft)}</textarea>
+            <!-- 消息输入区域 -->
+<div class="chat-room-composer glass-card rounded-2xl p-3">
 
-                <div class="flex items-center justify-between mt-2 pt-2 border-t border-gray-100">
-                    <span class="text-[10px] text-gray-400"></span>
+    <!-- 图片预览 -->
+    ${
+        _chatPendingImage
+            ? `
+                <div class="flex items-center gap-3 mb-3 p-2 rounded-xl bg-gray-50">
+                    <img
+                        src="${escapeHtml(_chatPendingImage.base64)}"
+                        class="w-16 h-16 rounded-lg object-cover flex-shrink-0"
+                        alt="待发送图片"
+                    >
+
+                    <div class="flex-1 min-w-0">
+                        <p class="text-sm font-medium text-gray-700">
+                            图片已准备好
+                        </p>
+                        <p class="text-xs text-gray-400 truncate mt-1">
+                            ${escapeHtml(_chatPendingImage.fileName)}
+                        </p>
+                    </div>
 
                     <button
-                        onclick="sendChatMessage()"
-                        class="px-5 py-2 rounded-xl btn-primary text-sm font-medium active:opacity-80"
+                        type="button"
+                        onclick="openChatImagePicker()"
+                        class="text-xs text-blue-500 px-2 py-2"
+                        ${_chatSendInFlight || _chatImagePreparing ? 'disabled' : ''}
+                    >
+                        重选
+                    </button>
+
+                    <button
+                        type="button"
+                        onclick="cancelChatPendingImage()"
+                        class="w-8 h-8 rounded-full text-gray-400 flex items-center justify-center"
                         ${_chatSendInFlight ? 'disabled' : ''}
                     >
-                        ${_chatSendInFlight ? '发送中...' : '发送'}
+                        <i data-lucide="x" class="w-4 h-4"></i>
                     </button>
                 </div>
-            </div>
+            `
+            : ''
+    }
+
+    ${
+        _chatImagePreparing
+            ? `
+                <div class="mb-3 rounded-xl bg-gray-50 px-3 py-3 text-xs text-gray-400">
+                    正在压缩图片，请稍候...
+                </div>
+            `
+            : ''
+    }
+
+    <!-- 隐藏的图片选择器 -->
+    <input
+        id="chat-image-file-input"
+        type="file"
+        accept="image/*"
+        class="hidden"
+        onchange="handleChatImageSelect(event)"
+    >
+
+    <!-- 第一排：输入框，保持原有样式和尺寸 -->
+    <textarea
+        id="chat-message-input"
+        rows="2"
+        maxlength="2000"
+        placeholder="输入消息..."
+        onfocus="prepareChatRoomKeyboardOpen()"
+        oninput="saveChatDraft(this.value)"
+        onkeydown="handleChatInputKeydown(event)"
+        class="w-full resize-none bg-transparent text-sm text-gray-700 outline-none placeholder:text-gray-400"
+        ${_chatSendInFlight ? 'disabled' : ''}
+    >${escapeHtml(draft)}</textarea>
+
+    <!-- 第二排：图片按钮 + 发送按钮 -->
+    <div class="flex items-center justify-between mt-2 pt-2 border-t border-gray-100">
+
+        <div class="flex items-center gap-2">
+
+            <!-- 图片按钮 -->
+            <button
+                type="button"
+                onclick="openChatImagePicker()"
+                class="w-10 h-10 rounded-xl bg-gray-50 text-gray-500 flex items-center justify-center active:scale-95 transition-transform"
+                title="发送图片"
+                ${_chatSendInFlight || _chatImagePreparing ? 'disabled' : ''}
+            >
+                <i data-lucide="image-plus" class="w-5 h-5"></i>
+            </button>
+
+        </div>
+
+        <!-- 发送按钮 -->
+        <button
+            type="button"
+            onclick="${_chatPendingImage ? 'sendChatImage()' : 'sendChatMessage()'}"
+            class="min-w-[108px] px-7 py-2.5 rounded-xl btn-primary text-sm font-semibold active:opacity-80"
+            ${_chatSendInFlight || _chatImagePreparing ? 'disabled' : ''}
+        >
+            ${
+                _chatImagePreparing
+                    ? '图片处理中...'
+                    : _chatSendInFlight
+                        ? '发送中...'
+                        : _chatPendingImage
+                            ? '发送图片'
+                            : '发送'
+            }
+        </button>
+
+    </div>
+</div>
 
         </div>
     `;
@@ -8028,6 +9327,444 @@ function getChatFilePath(owner, peer) {
 function encodeChatApiPath(path) {
     return encodeURIComponent(path);
 }
+
+// 生成双方共同使用的聊天图片路径
+// 不使用私人备注，双方根据自己的文件名计算出完全相同的目录
+function getChatImagePath(owner, peer, imageId) {
+    const names = [String(owner), String(peer)].sort();
+
+    const folderName =
+        `${names[0].length}:${names[0]}${names[1].length}:${names[1]}`;
+
+    return `chat/${folderName}/images/${imageId}.json`;
+}
+
+// 上传聊天图片或动态照片
+// 旧版字符串仍按旧格式上传，新版媒体对象按完整格式上传
+async function uploadChatImageToCloud(owner, peer, imageId, media) {
+    const { giteeToken, giteeRepo } = appData.settings;
+
+    if (!giteeToken || !giteeRepo) {
+        throw new Error('请先完成 Gitee 云同步配置');
+    }
+
+    const path = getChatImagePath(owner, peer, imageId);
+
+    const url =
+        `https://gitee.com/api/v5/repos/${giteeRepo}/contents/${encodeChatApiPath(path)}`;
+
+    // 兼容旧版字符串和新版媒体对象
+    const isLegacyString = typeof media === 'string';
+
+    const mediaData = isLegacyString
+        ? {
+            version: 1,
+            imageBase64: media,
+            motionVideoBase64: null,
+            motionMimeType: null,
+            mediaType: 'image'
+        }
+        : {
+            version: 2,
+            imageBase64: media?.imageBase64 || '',
+            motionVideoBase64: media?.motionVideoBase64 || null,
+            motionMimeType: media?.motionMimeType || null,
+            mediaType: media?.motionVideoBase64 ? 'motion' : 'image'
+        };
+
+    if (
+        !mediaData.imageBase64 ||
+        !mediaData.imageBase64.startsWith('data:image/')
+    ) {
+        throw new Error('聊天媒体数据异常');
+    }
+
+    await NetworkScheduler.acquireAsset();
+
+    try {
+        // 检查文件是否已经存在
+        let sha = null;
+
+        const getRes = await fetchWithTimeout(
+            `${url}?access_token=${encodeURIComponent(giteeToken)}`,
+            { timeout: 8000 }
+        );
+
+        if (getRes.ok) {
+            const info = await getRes.json();
+            sha = info.sha;
+
+        } else if (getRes.status !== 404) {
+            throw new Error(
+                `读取聊天图片状态失败（HTTP ${getRes.status}）`
+            );
+        }
+
+        // 旧版仍上传纯 Base64，新版上传完整媒体对象
+        const cloudPayload = isLegacyString
+            ? media
+            : mediaData;
+
+        const encryptedContent = await encryptData(cloudPayload);
+        const fileData = { content: encryptedContent };
+        const contentStr = await encryptData(fileData);
+
+        const body = {
+            access_token: giteeToken,
+            content: contentStr,
+            message: `Upload chat image ${imageId}`
+        };
+
+        if (sha) {
+            body.sha = sha;
+        }
+
+        const response = await fetchWithTimeout(url, {
+            method: sha ? 'PUT' : 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(body),
+            timeout: 20000
+        });
+
+        if (!response.ok) {
+            let errorMessage = '';
+
+            try {
+                const errorData = await response.json();
+                errorMessage = errorData.message || '';
+            } catch (e) {}
+
+            throw new Error(
+                errorMessage || `聊天图片上传失败（HTTP ${response.status}）`
+            );
+        }
+
+        return true;
+
+    } finally {
+        NetworkScheduler.releaseAsset();
+    }
+}
+
+// 从云端读取聊天图片或动态照片
+async function fetchChatImageFromCloud(owner, peer, imageId) {
+    const { giteeToken, giteeRepo } = appData.settings;
+
+    if (!giteeToken || !giteeRepo) {
+        throw new Error('请先完成 Gitee 云同步配置');
+    }
+
+    const path = getChatImagePath(owner, peer, imageId);
+
+    const url =
+        `https://gitee.com/api/v5/repos/${giteeRepo}/contents/${encodeChatApiPath(path)}` +
+        `?access_token=${encodeURIComponent(giteeToken)}`;
+
+    await NetworkScheduler.acquireAsset();
+
+    try {
+        const response = await fetchWithTimeout(url, {
+            timeout: 12000
+        });
+
+        if (!response.ok) {
+            throw new Error(
+                `聊天图片读取失败（HTTP ${response.status}）`
+            );
+        }
+
+        const fileInfo = await response.json();
+
+        // 双层解密
+        const decryptedFileData = await decryptData(fileInfo.content);
+        const decryptedPayload = await decryptData(
+            decryptedFileData.content
+        );
+
+        let media;
+
+        // 兼容旧版云端文件：解密后直接是 Base64 字符串
+        if (typeof decryptedPayload === 'string') {
+            media = {
+                version: 1,
+                imageBase64: decryptedPayload,
+                motionVideoBase64: null,
+                motionMimeType: null,
+                mediaType: 'image'
+            };
+
+        } else if (
+            decryptedPayload &&
+            typeof decryptedPayload === 'object' &&
+            typeof decryptedPayload.imageBase64 === 'string'
+        ) {
+            media = {
+                version: decryptedPayload.version || 2,
+                imageBase64: decryptedPayload.imageBase64,
+                motionVideoBase64:
+                    decryptedPayload.motionVideoBase64 || null,
+                motionMimeType:
+                    decryptedPayload.motionMimeType || null,
+                mediaType: decryptedPayload.mediaType || (
+                    decryptedPayload.motionVideoBase64 ? 'motion' : 'image'
+                )
+            };
+
+        } else {
+            throw new Error('聊天媒体数据格式异常');
+        }
+
+        if (!media.imageBase64.startsWith('data:image/')) {
+            throw new Error('聊天图片数据异常');
+        }
+
+        // 保存完整媒体对象到本地缓存
+        await AssetEngine.saveMediaLocal(imageId, media);
+
+        return media;
+
+    } finally {
+        NetworkScheduler.releaseAsset();
+    }
+}
+
+async function loadChatImageElement(img, owner, peer) {
+    if (!img || img.dataset.loading === 'true') return;
+
+    const imageId = img.dataset.chatImageId;
+
+    if (!imageId) return;
+
+    img.dataset.loading = 'true';
+
+// 必须在读取图片数据之前记录滚动状态
+// 防止图片下载期间用户已经上滑，却没有被识别
+const scroll = document.getElementById('chat-message-scroll');
+const oldScrollTop = scroll ? scroll.scrollTop : 0;
+
+const wasNearBottom = scroll
+    ? scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 120
+    : false;
+
+// 从图片读取开始就记录用户滚动操作版本
+const scrollVersion = _chatRoomUserScrollVersion;
+
+try {
+    // 优先读取本地完整媒体缓存
+    let media = await AssetEngine.getMediaLocal(imageId);
+
+        // 本地没有时才读取云端
+        if (!media) {
+            media = await fetchChatImageFromCloud(
+                owner,
+                peer,
+                imageId
+            );
+        }
+
+        // 防止页面切换后继续修改已经销毁的图片节点
+        if (!img.isConnected) return;
+
+        if (
+            !media ||
+            typeof media.imageBase64 !== 'string' ||
+            !media.imageBase64
+        ) {
+            throw new Error('图片内容为空');
+        }
+
+        let scrollAdjusted = false;
+
+        // 图片加载完成后，仅在用户没有主动翻看历史时校准
+        const adjustScrollAfterLoad = () => {
+            if (scrollAdjusted || !img.isConnected) return;
+
+            scrollAdjusted = true;
+
+            const currentScroll = document.getElementById(
+                'chat-message-scroll'
+            );
+
+            if (!currentScroll || !wasNearBottom) return;
+
+            // 用户已经主动滚动过，不再干预其阅读位置
+            if (_chatRoomUserScrollVersion !== scrollVersion) return;
+
+            // 用户已经明显离开原来的阅读位置，也不再拉到底部
+            if (currentScroll.scrollTop < oldScrollTop - 20) return;
+
+            requestAnimationFrame(() => {
+                if (!img.isConnected) return;
+
+                // 再次检查，防止等待动画帧期间用户开始翻看历史
+                if (_chatRoomUserScrollVersion !== scrollVersion) return;
+
+                const latestScroll = document.getElementById(
+                    'chat-message-scroll'
+                );
+
+                if (!latestScroll) return;
+
+                latestScroll.scrollTop = latestScroll.scrollHeight;
+
+                _chatNewIncomingCount = 0;
+                updateChatBottomIndicator();
+            });
+        };
+
+        // 先建立真正的图片加载等待任务
+        // 确保 finally 发出完成通知前，图片已经加载成功或失败
+        const imageLoaded = new Promise((resolve, reject) => {
+            const cleanup = () => {
+                img.removeEventListener('load', handleLoad);
+                img.removeEventListener('error', handleError);
+            };
+
+            const handleLoad = () => {
+                cleanup();
+                adjustScrollAfterLoad();
+                resolve();
+            };
+
+            const handleError = () => {
+                cleanup();
+                reject(new Error('图片加载失败'));
+            };
+
+            img.addEventListener('load', handleLoad);
+            img.addEventListener('error', handleError);
+
+            // 兼容图片已经加载完成的情况
+            if (img.complete && img.naturalWidth > 0) {
+                handleLoad();
+            }
+        });
+
+        // 当前阶段仍然只显示静态图片
+        // 动态视频播放会在后续阶段接入
+        img.src = media.imageBase64;
+        img.classList.remove('hidden');
+
+        // 必须等图片真正加载完成，才能继续结束本次任务
+        await imageLoaded;
+        // 根据完整媒体数据判断是否为动态照片
+const motionBadge = img.parentElement?.querySelector(
+    '.chat-motion-badge'
+);
+
+if (motionBadge) {
+    if (media.motionVideoBase64) {
+        motionBadge.classList.remove('hidden');
+    } else {
+        motionBadge.classList.add('hidden');
+    }
+}
+
+        const fallback = img.parentElement?.querySelector(
+            '.chat-image-fallback'
+        );
+
+        if (fallback) {
+            fallback.classList.add('hidden');
+        }
+
+        // 兼容图片已经从缓存中立即加载完成的情况
+        if (img.complete && img.naturalWidth > 0) {
+            requestAnimationFrame(adjustScrollAfterLoad);
+        }
+
+    } catch (e) {
+        console.warn('聊天图片加载失败:', e);
+
+        if (img.isConnected) {
+            img.classList.add('hidden');
+
+            const fallback = img.parentElement?.querySelector(
+                '.chat-image-fallback'
+            );
+
+            if (fallback) {
+                fallback.classList.remove('hidden');
+            }
+        }
+
+    } finally {
+        delete img.dataset.loading;
+
+        // 通知其他正在等待这张图片的流程：
+        // 图片读取和加载流程已经结束
+        img.dispatchEvent(new Event('chat-image-load-settled'));
+    }
+}
+
+
+// 扫描并加载当前聊天页面中的图片
+async function hydrateChatRoomImages(root = document) {
+    const owner = (appData.settings.giteeFilename || '').trim();
+    const peer = _chatCurrentUser;
+
+    if (!owner || !peer) return;
+
+    const images = Array.from(
+        root.querySelectorAll('img[data-chat-image-id]')
+    );
+
+    const tasks = images.map(async img => {
+
+        // 如果这张图片已经被其他流程启动加载，
+        // 必须等待它真正结束，不能直接跳过
+        if (img.dataset.loading === 'true') {
+
+            await new Promise(resolve => {
+
+                const finish = () => {
+                    img.removeEventListener(
+                        'chat-image-load-settled',
+                        finish
+                    );
+
+                    resolve();
+                };
+
+                img.addEventListener(
+                    'chat-image-load-settled',
+                    finish,
+                    { once: true }
+                );
+
+                // 防止添加监听器前，图片恰好已经加载完成
+                if (img.dataset.loading !== 'true') {
+                    finish();
+                }
+            });
+        }
+
+        if (!img.isConnected) return;
+
+        // 没有图片地址时，启动图片加载
+        if (!img.src || !img.src.startsWith('data:image')) {
+            await loadChatImageElement(img, owner, peer);
+        }
+
+        // 图片加载完成后，进一步等待浏览器解码
+        if (
+            img.isConnected &&
+            img.src &&
+            !img.classList.contains('hidden') &&
+            typeof img.decode === 'function'
+        ) {
+            try {
+                await img.decode();
+            } catch (e) {}
+        }
+    });
+
+    // 单张图片失败不影响其他图片
+    await Promise.allSettled(tasks);
+}
+
 
 // 获取当前聊天的本地缓存键
 function getChatRoomCacheKey(owner, peer) {
@@ -8376,6 +10113,345 @@ function handleChatInputKeydown(event) {
     }
 }
 
+// 打开手机图片选择器
+function openChatImagePicker() {
+    if (_chatSendInFlight || _chatImagePreparing) return;
+
+    const input = document.getElementById('chat-image-file-input');
+
+    if (input) {
+        input.click();
+    }
+}
+
+// 选择图片并统一处理静态图片、动态照片
+async function handleChatImageSelect(event) {
+    const input = event?.target;
+    const file = input?.files?.[0];
+
+    if (input) {
+        input.value = '';
+    }
+
+    if (!file) return;
+
+    if (file.type && !file.type.startsWith('image/')) {
+        showToast('请选择图片文件');
+        return;
+    }
+
+    if (_chatSendInFlight || _chatImagePreparing) return;
+
+    // 记录本次图片处理所属的聊天对象
+    const prepareOwner = (appData.settings.giteeFilename || '').trim();
+    const preparePeer = _chatCurrentUser;
+    const prepareToken = ++_chatImagePrepareToken;
+
+    _chatImagePreparing = true;
+    updateChatRoomView();
+
+    try {
+        // 统一调用 AssetEngine，识别并拆分动态照片
+        const media = await AssetEngine.prepareMedia(
+            file,
+            null,
+            1280,
+            1280,
+            0.82
+        );
+
+        if (
+            !media ||
+            !media.imageBase64 ||
+            !media.imageBase64.startsWith('data:image/')
+        ) {
+            throw new Error('图片处理结果异常');
+        }
+
+        // 检查处理期间是否已经切换聊天对象
+        if (
+            prepareToken !== _chatImagePrepareToken ||
+            currentTab !== 'chat_room' ||
+            _chatCurrentUser !== preparePeer ||
+            (appData.settings.giteeFilename || '').trim() !== prepareOwner
+        ) {
+            return;
+        }
+
+        _chatPendingImage = {
+            media,
+
+            // 保留 base64 字段，兼容现有图片预览代码
+            base64: media.imageBase64,
+
+            fileName: file.name || '聊天图片',
+            mimeType: 'image/jpeg'
+        };
+
+        if (media.mediaType === 'motion') {
+            showToast('已识别动态照片');
+        }
+
+    } catch (e) {
+        if (prepareToken === _chatImagePrepareToken) {
+            console.error('聊天图片处理失败:', e);
+            showToast('图片处理失败，请重新选择');
+        }
+
+    } finally {
+        if (prepareToken === _chatImagePrepareToken) {
+            _chatImagePreparing = false;
+
+            if (currentTab === 'chat_room') {
+                updateChatRoomView();
+            }
+        }
+    }
+}
+
+// 取消待发送图片
+function cancelChatPendingImage() {
+    if (_chatSendInFlight) return;
+
+    _chatPendingImage = null;
+    updateChatRoomView();
+}
+
+// 发送图片或重试失败的图片消息
+async function sendChatImage(messageId = '') {
+    if (_chatSendInFlight) return;
+
+    const owner = (appData.settings.giteeFilename || '').trim();
+    const peer = _chatCurrentUser;
+
+    let roomState = _chatRoomState;
+
+    // 如果当前聊天状态不匹配，从对应缓存恢复
+    if (
+        owner &&
+        peer &&
+        (
+            !roomState ||
+            roomState.owner !== owner ||
+            roomState.peer !== peer
+        )
+    ) {
+        const cached = getChatRoomCache(owner, peer);
+
+        roomState = {
+            owner,
+            peer,
+            remark: cached?.remark || '',
+            remarkPending: !!cached?.remarkPending,
+            messages: Array.isArray(cached?.messages)
+                ? cached.messages
+                : [],
+            ownFileExists: false,
+            loaded: false
+        };
+
+        _chatRoomState = roomState;
+    }
+
+    if (
+        !owner ||
+        !peer ||
+        currentTab !== 'chat_room' ||
+        !roomState ||
+        roomState.owner !== owner ||
+        roomState.peer !== peer
+    ) {
+        showToast('聊天信息不完整，暂时无法发送');
+        return;
+    }
+
+    if (_chatRoomLoadPromise) {
+        showToast('聊天记录正在读取，请稍后再发送');
+        return;
+    }
+
+    const isRetry = !!messageId;
+
+    let message = null;
+    let media = null;
+
+    if (isRetry) {
+        message = roomState.messages.find(item =>
+            item.id === messageId &&
+            item.sender === owner &&
+            item.type === 'image'
+        );
+
+        if (!message || message.status !== 'failed') {
+            return;
+        }
+
+    } else if (!_chatPendingImage) {
+        return;
+    }
+
+    _chatSendInFlight = true;
+
+    try {
+        if (isRetry) {
+            // 重试时从 IndexedDB 取回完整媒体对象
+            // getMediaLocal 同时兼容旧版静态图片缓存
+            message.status = 'sending';
+
+            media = await AssetEngine.getMediaLocal(message.imageId);
+
+            if (!media || !media.imageBase64) {
+                throw new Error('本地媒体缓存不存在，请重新选择图片发送');
+            }
+
+        } else {
+            const pending = _chatPendingImage;
+
+            const imageId =
+                'chat_img_' +
+                Date.now() +
+                '_' +
+                Math.random().toString(36).slice(2, 10);
+
+            // 兼容旧版待发送缓存，同时优先使用完整媒体对象
+            media = pending.media || {
+                version: 1,
+                imageBase64: pending.base64,
+                motionVideoBase64: null,
+                motionMimeType: null,
+                mediaType: 'image'
+            };
+
+            // 先保存完整媒体对象，确保失败时可以重试
+            await AssetEngine.saveMediaLocal(imageId, media);
+
+            const ownMessages = roomState.messages.filter(item =>
+                item.sender === owner
+            );
+
+            const maxSeq = ownMessages.reduce((max, item) => {
+                return Math.max(max, Number(item.seq) || 0);
+            }, 0);
+
+            message = {
+                id: createChatMessageId(),
+                sender: owner,
+                type: 'image',
+                imageId,
+                mimeType: media.imageBase64.startsWith('data:image/')
+                    ? 'image/jpeg'
+                    : (pending.mimeType || 'image/jpeg'),
+                text: '',
+                timestamp: Date.now(),
+                seq: maxSeq + 1,
+                status: 'sending'
+            };
+
+            roomState.messages.push(message);
+
+            // 图片已经转入本次发送流程，清除待发送预览
+            _chatPendingImage = null;
+        }
+
+        message.status = 'sending';
+
+        if (
+            _chatRoomState === roomState &&
+            _chatCurrentUser === peer
+        ) {
+            _chatRoomError = '';
+        }
+
+        saveChatRoomCache(owner, peer, roomState);
+
+        updateChatRoomView({
+            scrollToBottom: true
+        });
+
+        // 第一步：先上传完整媒体对象
+        await uploadChatImageToCloud(
+            owner,
+            peer,
+            message.imageId,
+            media
+        );
+
+        // 第二步：图片上传成功后，才写入聊天消息记录
+        const result = await writeChatCloudFile(owner, peer, data => {
+            if (roomState.remarkPending) {
+                data.config.remark = roomState.remark || '';
+                data.config.updatedAt = Date.now();
+            }
+
+            upsertChatMessage(data, message, false);
+        });
+
+        message.status = 'sent';
+
+        roomState.ownFileExists = result.exists;
+        roomState.remarkPending = false;
+
+        saveChatRoomCache(owner, peer, roomState);
+
+        showToast('图片发送成功');
+
+    } catch (e) {
+        console.error('聊天图片发送失败:', e);
+
+        // 保留失败状态，允许之后重试
+        if (message) {
+            message.status = 'failed';
+
+            saveChatRoomCache(owner, peer, roomState);
+
+            if (
+                currentTab === 'chat_room' &&
+                _chatCurrentUser === peer &&
+                _chatRoomState === roomState
+            ) {
+                updateChatRoomView({
+                    scrollToBottom: true
+                });
+            }
+
+            // 将失败消息记录写入云端
+            try {
+                await persistFailedChatMessage(
+                    owner,
+                    peer,
+                    message,
+                    roomState
+                );
+
+                saveChatRoomCache(owner, peer, roomState);
+
+            } catch (saveError) {
+                console.warn('图片失败记录同步失败:', saveError);
+            }
+        }
+
+        showToast(
+            '图片发送失败：' +
+            String(e?.message || e || '未知错误').slice(0, 100)
+        );
+
+    } finally {
+        _chatSendInFlight = false;
+
+        saveChatRoomCache(owner, peer, roomState);
+
+        if (
+            currentTab === 'chat_room' &&
+            _chatCurrentUser === peer &&
+            _chatRoomState === roomState
+        ) {
+            updateChatRoomView({
+                scrollToBottom: true
+            });
+        }
+    }
+}
+
 // 生成消息 ID
 function createChatMessageId() {
     return 'chat_' + Date.now() + '_' +
@@ -8388,10 +10464,17 @@ function upsertChatMessage(data, message, failed = false) {
     const record = {
         id: message.id,
         sender: message.sender,
-        text: message.text,
+        text: message.text || '',
         timestamp: message.timestamp,
         seq: message.seq
     };
+
+    // 图片消息只保存引用信息，不保存 Base64
+    if (message.type === 'image') {
+        record.type = 'image';
+        record.imageId = message.imageId;
+        record.mimeType = message.mimeType || 'image/jpeg';
+    }
 
     if (failed) {
         record.failed = true;
@@ -8637,6 +10720,16 @@ async function sendChatMessage(messageId = '') {
 function retryChatMessage(messageId) {
     if (_chatSendInFlight) return;
 
+    const message = _chatRoomState?.messages?.find(item =>
+        item.id === messageId
+    );
+
+    if (message?.type === 'image') {
+        sendChatImage(messageId);
+        return;
+    }
+
+    // 普通文字消息仍然走原来的重试流程
     sendChatMessage(messageId);
 }
 
@@ -8795,6 +10888,10 @@ const messages = mergeChatMessages(
 
             saveChatRoomCache(owner, peer, _chatRoomState);
 
+            // 成功读取聊天记录后，将该联系人标记为已读
+            // 同时更新消息序号，避免下一轮检查重复提醒历史消息
+            markChatPeerRead(peer, peerMessages);
+
             _chatRoomError = '';
             return true;
 
@@ -8840,6 +10937,46 @@ const messages = mergeChatMessages(
     return _chatRoomLoadPromise;
 }
 
+// 更新聊天详情页刷新按钮
+function updateChatRoomRefreshButton() {
+    const button = document.getElementById(
+        'chat-room-refresh-btn'
+    );
+
+    if (!button) return;
+
+    const isLoading =
+        !!_chatRoomLoadPromise ||
+        _chatSendInFlight ||
+        _chatRoomRefreshStatus === 'loading';
+
+    button.disabled = isLoading;
+
+    button.classList.remove(
+        'bg-white/80',
+        'bg-green-500',
+        'bg-red-500',
+        'text-blue-500',
+        'text-white'
+    );
+
+    if (_chatRoomRefreshStatus === 'success') {
+        button.classList.add('bg-green-500', 'text-white');
+    } else if (_chatRoomRefreshStatus === 'error') {
+        button.classList.add('bg-red-500', 'text-white');
+    } else {
+        button.classList.add('bg-white/80', 'text-blue-500');
+    }
+
+    button.innerHTML = `
+        <i
+            data-lucide="refresh-cw"
+            class="w-4 h-4 ${isLoading ? 'animate-spin' : ''}"
+        ></i>
+    `;
+
+    updateIcons(button);
+}
 
 // 手动刷新聊天记录
 function refreshChatRoom() {
@@ -8848,17 +10985,14 @@ function refreshChatRoom() {
     // 记录当前聊天对象，防止切换好友后旧请求影响新页面
     const refreshPeer = _chatCurrentUser;
 
-    // 更新刷新状态
-    _chatRoomRefreshStatus = '正在刷新…';
+    // 显示刷新中的旋转图标
+    _chatRoomRefreshStatus = 'loading';
+    updateChatRoomRefreshButton();
 
     // 启动云端读取
     const refreshPromise = loadChatRoomData(true);
 
-    // 记录本次读取请求的标识
     const refreshToken = _chatRoomLoadToken;
-
-    // 重新渲染页面，显示刷新动画和状态文案
-    updateChatRoomView();
 
     Promise.resolve(refreshPromise).then(success => {
 
@@ -8871,13 +11005,11 @@ function refreshChatRoom() {
             return;
         }
 
-        // 更新最终刷新状态
         _chatRoomRefreshStatus = success
-            ? '已更新'
-            : '刷新失败';
+            ? 'success'
+            : 'error';
 
-        // 更新状态后仍然保持在最新消息底部
-        updateChatRoomView({ scrollToBottom: true });
+        updateChatRoomRefreshButton();
 
     }).catch(error => {
 
@@ -8888,10 +11020,8 @@ function refreshChatRoom() {
             _chatCurrentUser === refreshPeer &&
             _chatRoomLoadToken === refreshToken
         ) {
-            _chatRoomRefreshStatus = '刷新失败';
-
-            // 即使刷新异常，也保持在最新消息底部
-            updateChatRoomView({ scrollToBottom: true });
+            _chatRoomRefreshStatus = 'error';
+            updateChatRoomRefreshButton();
         }
     });
 }
@@ -8957,10 +11087,17 @@ function scrollChatToBottom() {
     });
 }
 
+// 记录用户主动翻看聊天记录的操作
+function markChatRoomUserScroll() {
+    _chatRoomUserScrollVersion++;
+}
+
 // 用户手动滚动时，自动更新底部按钮
 function handleChatMessageScroll() {
     updateChatBottomIndicator();
 }
+
+
 
 // 更新聊天详情页
 function updateChatRoomView(options = {}) {
@@ -8970,37 +11107,119 @@ function updateChatRoomView(options = {}) {
     if (!page) return;
 
     const oldScroll = page.querySelector('#chat-message-scroll');
-
-    // 保存更新前的位置
     const oldScrollTop = oldScroll ? oldScroll.scrollTop : 0;
 
-    // 是否需要主动滚动到底部
-    const shouldScrollToBottom = options.scrollToBottom === true;
+    // 判断是否为首次进入时的初始定位
+    const isInitialPositioning = _chatRoomInitialPositionPending;
+
+    // 首次进入、手动刷新或明确要求时，定位到底部
+    const shouldScrollToBottom =
+        options.scrollToBottom === true ||
+        isInitialPositioning;
+
+    const targetPeer = _chatCurrentUser;
+    const userScrollVersion = _chatRoomUserScrollVersion;
 
     // 重建聊天界面
     page.innerHTML = renderChatRoomView();
     updateIcons(page);
 
     const newScroll = page.querySelector('#chat-message-scroll');
-
     if (!newScroll) return;
 
-    requestAnimationFrame(() => {
-        if (shouldScrollToBottom) {
-            newScroll.scrollTop = newScroll.scrollHeight;
+    // 检查当前页面和用户滚动状态
+    const canAdjustScroll = () => {
+        return (
+            currentTab === 'chat_room' &&
+            _chatCurrentUser === targetPeer &&
+            _chatRoomUserScrollVersion === userScrollVersion
+        );
+    };
 
-            // 主动滚到底部后，清除新消息提醒
-            _chatNewIncomingCount = 0;
+    // 首次定位完成后，显示消息区域并移除加载提示
+    const revealInitialMessages = () => {
+        if (!isInitialPositioning) return;
 
-        } else {
-            // 普通刷新保留原来的阅读位置
-            newScroll.scrollTop = oldScrollTop;
+        _chatRoomInitialPositionPending = false;
+
+        const currentScroll =
+            page.querySelector('#chat-message-scroll');
+
+        if (currentScroll) {
+            currentScroll.style.visibility = 'visible';
         }
 
-        // 根据恢复后的位置，重新判断是否显示底部按钮
-        updateChatBottomIndicator();
+        const loading = page.querySelector('#chat-initial-loading');
+
+        if (loading) {
+            loading.remove();
+        }
+    };
+
+    // 图片在初始定位完成后再后台加载
+    const startImageHydration = () => {
+        if (
+            currentTab !== 'chat_room' ||
+            _chatCurrentUser !== targetPeer
+        ) {
+            return;
+        }
+
+        hydrateChatRoomImages(page).catch(error => {
+            console.warn('聊天图片加载任务异常:', error);
+        });
+    };
+
+    // 等待布局稳定后完成首次定位
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+
+            // 防止旧聊天页面的任务影响新聊天
+            if (
+                currentTab !== 'chat_room' ||
+                _chatCurrentUser !== targetPeer
+            ) {
+                return;
+            }
+
+            const currentScroll =
+                page.querySelector('#chat-message-scroll');
+
+            if (!currentScroll) {
+                revealInitialMessages();
+                return;
+            }
+
+            if (canAdjustScroll()) {
+
+                if (shouldScrollToBottom) {
+
+                    currentScroll.scrollTop =
+                        currentScroll.scrollHeight;
+
+                    _chatNewIncomingCount = 0;
+
+                } else {
+
+                    // 普通重绘：保留之前的阅读位置
+                    currentScroll.scrollTop = oldScrollTop;
+                }
+
+                updateChatBottomIndicator();
+            }
+
+            // 即使用户滚动状态发生变化，也不能让首次页面一直隐藏
+            revealInitialMessages();
+
+            // 定位完成后立即显示消息，图片继续在后台加载
+            startImageHydration();
+        });
     });
 }
+
+
+
+
 
 // 打开好友备注设置居中弹窗
 function openChatRemarkModal() {
@@ -9698,8 +11917,9 @@ async function smartSync(showResult = true, isAuto = false, allowDuringAccountSw
     await NetworkScheduler.acquireMain();
 
     showSyncProgress(true);
-    let syncSuccess = false;
-    const SYNCABLE_FIELDS = ['tasks', 'incomes', 'expenses', 'notes', 'menstrual', 'goals', 'installments', 'shareModules', 'countdowns'];
+let syncSuccess = false;
+let syncResultText = '同步完成';
+const SYNCABLE_FIELDS = ['tasks', 'incomes', 'expenses', 'notes', 'menstrual', 'goals', 'installments', 'shareModules', 'countdowns'];
 
     setSyncIndicator('syncing', '同步中，请勿退出');
 
@@ -9842,8 +12062,8 @@ saveData(true);
 _syncConfigEditing = false;
 _lastSyncSuccess = true;
 syncSuccess = true;
+syncResultText = '云端已是最新';
 // 🌟 不再 switchTab(currentTab, true)，刷新时机由 finally 统一决策
-if (showResult) showToast('云端已是最新');
                 setTimeout(() => { _lastSyncSuccess = null; const c = document.getElementById('sync-card'); if (c) c.style.boxShadow = ''; }, 1800);
                 if (typeof AssetEngine !== 'undefined') AssetEngine.processAssetQueue();
                 if (syncMenstrualFrom) await fetchRemoteMenstrual(false);
@@ -9938,9 +12158,9 @@ if (showResult) { logOp('同步成功', `${countTotalRecords(appData)} 条`); sh
             setSyncIndicator('syncing', '正在同步新操作...');
             setTimeout(() => { smartSync(false, true); }, 100);
         } else if (syncSuccess) {
-            setSyncIndicator('success', '同步完成');
+    setSyncIndicator('success', syncResultText);
 
-            if (isAuto) {
+    if (isAuto) {
                 // 自动同步（含后台切回前台）：不重绘，打标记，下次切页时由 switchTab 强制重建
                 _needsRefresh.add(currentTab);
             } else {
@@ -10419,25 +12639,128 @@ let _isProcessingAssets = false;
         });
     }
 
-    // 2. 本地存取 (明文 Base64)
+    // 2. 本地资源存取
+    // 兼容旧版：普通图片仍然只保存一份 Base64
     async function saveLocal(imgId, base64) {
         const db = await initDB();
+
         return new Promise((resolve, reject) => {
             const tx = db.transaction(STORE_NAME, 'readwrite');
             const store = tx.objectStore(STORE_NAME);
             const req = store.put(base64, imgId);
+
             req.onsuccess = () => resolve();
             req.onerror = e => reject(e.target.error);
         });
     }
 
+    // 兼容旧版读取方式：
+    // 如果本地保存的是动态媒体对象，只返回其中的静态图片
     async function getLocal(imgId) {
         const db = await initDB();
-        return new Promise((resolve) => {
+
+        return new Promise(resolve => {
             const tx = db.transaction(STORE_NAME, 'readonly');
             const store = tx.objectStore(STORE_NAME);
             const req = store.get(imgId);
-            req.onsuccess = () => resolve(req.result);
+
+            req.onsuccess = () => {
+                const result = req.result;
+
+                if (
+                    result &&
+                    typeof result === 'object' &&
+                    typeof result.imageBase64 === 'string'
+                ) {
+                    resolve(result.imageBase64);
+                } else {
+                    resolve(result || null);
+                }
+            };
+
+            req.onerror = () => resolve(null);
+        });
+    }
+
+    // 新版：保存完整媒体资源
+    // 普通图片和动态照片统一使用这个数据结构
+    async function saveMediaLocal(imgId, media) {
+        if (
+            !imgId ||
+            !media ||
+            typeof media.imageBase64 !== 'string' ||
+            !media.imageBase64.startsWith('data:image/')
+        ) {
+            throw new Error('媒体资源数据无效');
+        }
+
+        const mediaData = {
+            version: 2,
+            imageBase64: media.imageBase64,
+            motionVideoBase64:
+                typeof media.motionVideoBase64 === 'string'
+                    ? media.motionVideoBase64
+                    : null,
+            motionMimeType:
+                typeof media.motionMimeType === 'string'
+                    ? media.motionMimeType
+                    : null,
+            mediaType:
+                media.motionVideoBase64
+                    ? 'motion'
+                    : 'image'
+        };
+
+        const db = await initDB();
+
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            const store = tx.objectStore(STORE_NAME);
+            const req = store.put(mediaData, imgId);
+
+            req.onsuccess = () => resolve();
+            req.onerror = e => reject(e.target.error);
+        });
+    }
+
+    // 新版：读取完整媒体资源
+    // 同时兼容以前只保存 Base64 的旧数据
+    async function getMediaLocal(imgId) {
+        const db = await initDB();
+
+        return new Promise(resolve => {
+            const tx = db.transaction(STORE_NAME, 'readonly');
+            const store = tx.objectStore(STORE_NAME);
+            const req = store.get(imgId);
+
+            req.onsuccess = () => {
+                const result = req.result;
+
+                // 旧版普通图片数据
+                if (typeof result === 'string') {
+                    resolve({
+                        version: 1,
+                        imageBase64: result,
+                        motionVideoBase64: null,
+                        motionMimeType: null,
+                        mediaType: 'image'
+                    });
+                    return;
+                }
+
+                // 新版完整媒体数据
+                if (
+                    result &&
+                    typeof result === 'object' &&
+                    typeof result.imageBase64 === 'string'
+                ) {
+                    resolve(result);
+                    return;
+                }
+
+                resolve(null);
+            };
+
             req.onerror = () => resolve(null);
         });
     }
@@ -10512,6 +12835,183 @@ function compressImage(file, maxWidth = 300, maxHeight = 300, quality = 0.6) {
         reader.onerror = err => reject(err);
     });
 }
+
+
+    // ==================== 动态照片识别与拆分 ====================
+
+    // 将 Blob / File 转为 Base64
+    function readBlobAsDataURL(blob) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = err => reject(err);
+
+            reader.readAsDataURL(blob);
+        });
+    }
+
+    // 判断是否为视频文件
+    function isVideoFile(file) {
+        if (!file) return false;
+
+        if (file.type && file.type.startsWith('video/')) {
+            return true;
+        }
+
+        return /\.(mp4|mov|m4v)$/i.test(file.name || '');
+    }
+
+    // 尝试从安卓 Motion Photo 文件中提取内嵌视频
+    async function extractAndroidMotionPhoto(file) {
+        if (!file || !file.size) {
+            return {
+                imageBlob: file,
+                videoBlob: null
+            };
+        }
+
+        try {
+            // 只读取文件开头的一小段，寻找 XMP 信息
+            const headerBlob = file.slice(
+                0,
+                Math.min(file.size, 512 * 1024)
+            );
+
+            const headerBuffer = await headerBlob.arrayBuffer();
+            const headerText = new TextDecoder('utf-8').decode(headerBuffer);
+
+            // 常见安卓 Motion Photo 视频偏移字段
+            const offsetMatch = headerText.match(
+                /MicroVideoOffset\s*=\s*["'](\d+)["']/i
+            );
+
+            if (!offsetMatch) {
+                return {
+                    imageBlob: file,
+                    videoBlob: null
+                };
+            }
+
+            const videoLength = Number(offsetMatch[1]);
+
+            if (
+                !Number.isFinite(videoLength) ||
+                videoLength <= 0 ||
+                videoLength >= file.size
+            ) {
+                return {
+                    imageBlob: file,
+                    videoBlob: null
+                };
+            }
+
+            // 视频通常位于 JPEG 文件末尾
+            const videoStart = file.size - videoLength;
+
+            // 检查 MP4 文件头，避免错误拆分
+            const videoHeader = await file.slice(
+                videoStart + 4,
+                videoStart + 8
+            ).arrayBuffer();
+
+            const videoType = new TextDecoder('ascii').decode(videoHeader);
+
+            if (videoType !== 'ftyp') {
+                return {
+                    imageBlob: file,
+                    videoBlob: null
+                };
+            }
+
+            const imageBlob = file.slice(
+                0,
+                videoStart,
+                file.type || 'image/jpeg'
+            );
+
+            const videoBlob = file.slice(
+                videoStart,
+                file.size,
+                'video/mp4'
+            );
+
+            return {
+                imageBlob,
+                videoBlob
+            };
+
+        } catch (e) {
+            console.warn('Motion Photo 解析失败:', e);
+
+            return {
+                imageBlob: file,
+                videoBlob: null
+            };
+        }
+    }
+
+    // 统一处理静态图片、安卓动态照片和配套视频
+    async function prepareMedia(
+        imageFile,
+        pairedVideoFile = null,
+        maxWidth = 1280,
+        maxHeight = 1280,
+        quality = 0.82
+    ) {
+        if (!imageFile || !imageFile.type.startsWith('image/')) {
+            throw new Error('请选择有效的图片文件');
+        }
+
+        let imageBlob = imageFile;
+        let videoBlob = null;
+        let motionSource = null;
+
+        // 优先使用用户明确选择的配套视频
+        if (pairedVideoFile) {
+            if (!isVideoFile(pairedVideoFile)) {
+                throw new Error('配套文件不是有效的视频文件');
+            }
+
+            videoBlob = pairedVideoFile;
+            motionSource = 'paired-video';
+
+        } else {
+            // 自动尝试提取安卓 Motion Photo 内嵌视频
+            const extracted = await extractAndroidMotionPhoto(imageFile);
+
+            imageBlob = extracted.imageBlob;
+            videoBlob = extracted.videoBlob;
+
+            if (videoBlob) {
+                motionSource = 'android-motion-photo';
+            }
+        }
+
+        // 静态图片仍然沿用原来的压缩算法
+        const imageBase64 = await compressImage(
+            imageBlob,
+            maxWidth,
+            maxHeight,
+            quality
+        );
+
+        // 动态部分单独保存，不经过图片压缩
+        const motionVideoBase64 = videoBlob
+            ? await readBlobAsDataURL(videoBlob)
+            : null;
+
+        return {
+            imageBase64,
+            motionVideoBase64,
+            motionMimeType: videoBlob
+                ? (videoBlob.type || 'video/mp4')
+                : null,
+            mediaType: videoBlob ? 'motion' : 'image',
+            motionSource
+        };
+    }
+
 
     // 4. 云端路径生成与隔离
     function getCloudPath(imgId) {
@@ -10699,14 +13199,17 @@ async function processAssetQueue() {
     }
 }
 
-    return {
+        return {
         compressImage,
         saveLocal,
         getLocal,
+        saveMediaLocal,
+        getMediaLocal,
         processAndSave,
         removeAsset,
         hydrateImages,
-        processAssetQueue // 🌟 暴露新的统一处理引擎
+        processAssetQueue,
+        prepareMedia
     };
 })();
 
@@ -12633,6 +15136,18 @@ function checkAndAddFABSpacer(tab) {
 
 function switchTab(tab, forceRender = false) {
     const previousTab = currentTab;
+    
+        // 离开联系人列表，重置刷新按钮
+    if (previousTab === 'chat' && tab !== 'chat') {
+        _chatUserRefreshStatus = 'idle';
+        updateChatUserRefreshButton();
+    }
+
+    // 离开聊天详情页，重置刷新按钮
+    if (previousTab === 'chat_room' && tab !== 'chat_room') {
+        _chatRoomRefreshStatus = 'idle';
+        updateChatRoomRefreshButton();
+    }
 
     // 🌟 消费自动同步打下的刷新标记：下次切到该 tab 时强制重建
     if (_needsRefresh.has(tab)) {
@@ -12646,6 +15161,20 @@ function switchTab(tab, forceRender = false) {
     }
     
     currentTab = tab;
+
+// 聊天详情页锁定外层页面滚动，离开时自动恢复
+document.documentElement.classList.toggle(
+    'chat-room-active',
+    tab === 'chat_room'
+);
+
+document.body.classList.toggle(
+    'chat-room-active',
+    tab === 'chat_room'
+);
+    // 页面切换后重新检查通知队列
+// 当前聊天联系人的通知会由 showNextChatUnreadNotification 自动暂缓
+showNextChatUnreadNotification();
 
 // 离开日记编辑页时，彻底清空布局属性（DOM 反正会被清空，这是双重保险）
 if (previousTab === 'diary_edit' && tab !== 'diary_edit') {
@@ -12716,6 +15245,8 @@ if (previousTab === 'diary_edit' && tab !== 'diary_edit') {
     Array.from(content.children).forEach(child => {
         child.style.display = (child.id === 'page-wrapper-' + tab) ? 'block' : 'none';
     });
+
+
 
     const mainEl = document.getElementById('content');
     const navContainer = document.querySelector('.nav-container');
@@ -12850,20 +15381,28 @@ const SUB_PAGE_ROUTES = {
 let _isNavigatingBack = false;
 
 function goBackFromSubPage() {
-    if (_isNavigatingBack) return; // 🌟 防抖锁，防止连击退出
-    
+    if (_isNavigatingBack) return;
+
     if (currentTab === 'diary_edit') {
         handleDiaryBack();
         return;
     }
 
     const parentTab = SUB_PAGE_ROUTES[currentTab] || 'home';
+
     try {
-        if (history.state && history.state.page) {
+        const state = history.state;
+
+        // 只有当前历史记录确实属于当前页面，才执行浏览器返回
+        if (state && state.page === currentTab) {
             _isNavigatingBack = true;
             history.back();
-            setTimeout(() => { _isNavigatingBack = false; }, 500); // 500ms 后解锁
+
+            setTimeout(() => {
+                _isNavigatingBack = false;
+            }, 500);
         } else {
+            // 历史记录不匹配时，直接返回父页面
             switchTab(parentTab);
         }
     } catch (e) {
@@ -12925,12 +15464,22 @@ if (currentTab === 'diary_edit') {
     return;
 }
 
-    // 4. 原有的页面路由拦截
+    // 4. 子页面返回父页面；主页面统一处理物理返回
     if (SUB_PAGE_ROUTES[currentTab]) {
         switchTab(SUB_PAGE_ROUTES[currentTab]);
-    } else if (currentTab === 'me') {
+        return;
+    }
+
+    // 主页面按返回键时，不允许直接退出 App
+    // 如果当前不在首页，先回到首页
+    if (currentTab !== 'home') {
         switchTab('home');
     }
+
+    // 重新建立首页历史入口，防止再次返回时直接退出
+    try {
+        history.pushState({ page: 'home', appRoot: true }, '', '');
+    } catch (e) {}
 }); // <-- 这个闭合括号必须要有
 
 // L0 层防御：向系统申请持久化存储（防止 iOS 7天不活跃清理）
@@ -12944,30 +15493,223 @@ async function requestPersistentStorage() {
     }
 }
 requestPersistentStorage();
+
 // 🌟 应用初始化：加载数据并渲染首页
-loadData(); 
+loadData();
 switchTab('home');
 
-// 键盘弹出处理（智能计算键盘高度，动态分配底部留白）
+// 建立应用根历史入口，避免首次按返回键直接退出
+try {
+    history.replaceState({ page: 'home', appRoot: true }, '', '');
+    history.pushState({ page: 'home', appRoot: true }, '', '');
+} catch (e) {}
+
+// 启动聊天新消息检查
+startChatUnreadMonitor();
+
+// 页面进入后台时暂停检查，返回前台时按需补查
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+        pauseChatUnreadMonitor();
+    } else {
+        startChatUnreadMonitor();
+    }
+});
+
+// 键盘弹出处理
 let _keyboardHideTimer = null;
-let _initialVH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+let _initialVH = window.visualViewport
+    ? window.visualViewport.height
+    : window.innerHeight;
+
+let _keyboardIsOpen = false;
+
+
+// 输入框获得焦点时，提前记录聊天列表是否处于底部
+function prepareChatRoomKeyboardOpen() {
+    if (currentTab !== 'chat_room') return;
+
+    const page = document.getElementById('page-wrapper-chat_room');
+    if (!page) return;
+
+    const scroll = page.querySelector('#chat-message-scroll');
+    if (!scroll) return;
+
+    const distanceToBottom =
+        scroll.scrollHeight -
+        scroll.scrollTop -
+        scroll.clientHeight;
+
+    page.dataset.chatKeepBottom =
+        distanceToBottom < 60 ? '1' : '0';
+}
+
+
+// 根据实际可视区域调整聊天页面高度
+function syncChatRoomKeyboardLayout() {
+    if (currentTab !== 'chat_room') return;
+
+    const page = document.getElementById('page-wrapper-chat_room');
+    const viewport = window.visualViewport;
+
+    if (!page || !viewport) return;
+
+    // 如果输入框焦点事件已经提前记录，就保留原来的判断结果
+    // 只有没有提前记录时，才在这里进行兜底判断
+    if (
+        !page.classList.contains('keyboard-open') &&
+        page.dataset.chatKeepBottom === undefined
+    ) {
+        const scroll = page.querySelector('#chat-message-scroll');
+
+        if (scroll) {
+            const distanceToBottom =
+                scroll.scrollHeight -
+                scroll.scrollTop -
+                scroll.clientHeight;
+
+            page.dataset.chatKeepBottom =
+                distanceToBottom < 60 ? '1' : '0';
+        }
+    }
+
+    // 统一使用文档坐标计算，避免 Chrome 视口偏移造成高度误差
+    const pageDocumentTop =
+        page.getBoundingClientRect().top + window.scrollY;
+
+    const visibleDocumentBottom =
+        viewport.pageTop + viewport.height;
+
+    // 页面底部与输入法顶部只保留少量间距
+    const availableHeight =
+        visibleDocumentBottom - pageDocumentTop - 2;
+
+    page.classList.add('keyboard-open');
+
+    // 根据键盘实际占用高度调整聊天页面
+    page.style.height = Math.max(0, availableHeight) + 'px';
+
+    // 只有用户原本就在底部时，才自动保持最新消息位置
+    if (page.dataset.chatKeepBottom === '1') {
+
+        // 取消上一次延迟定位，等待本轮键盘布局稳定
+        if (page._chatKeyboardBottomTimer) {
+            clearTimeout(page._chatKeyboardBottomTimer);
+        }
+
+        // 等待浏览器完成连续布局调整后再定位
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+
+                if (
+                    currentTab !== 'chat_room' ||
+                    !page.classList.contains('keyboard-open') ||
+                    page.dataset.chatKeepBottom !== '1'
+                ) {
+                    return;
+                }
+
+                const currentScroll =
+                    page.querySelector('#chat-message-scroll');
+
+                if (currentScroll) {
+                    currentScroll.scrollTop =
+                        currentScroll.scrollHeight;
+                }
+            });
+        });
+
+        // 键盘动画结束、布局稳定后，再补一次底部定位
+        page._chatKeyboardBottomTimer = setTimeout(() => {
+
+            if (
+                currentTab !== 'chat_room' ||
+                !page.classList.contains('keyboard-open') ||
+                page.dataset.chatKeepBottom !== '1'
+            ) {
+                return;
+            }
+
+            const currentScroll =
+                page.querySelector('#chat-message-scroll');
+
+            if (currentScroll) {
+                currentScroll.scrollTop =
+                    currentScroll.scrollHeight;
+            }
+
+            page._chatKeyboardBottomTimer = null;
+
+        }, 150);
+    }
+}
+
+
+
+function restoreChatRoomKeyboardLayout() {
+    const page = document.getElementById('page-wrapper-chat_room');
+
+    if (!page) return;
+
+    page.classList.remove('keyboard-open');
+page.style.height = '';
+delete page.dataset.chatKeepBottom;
+}
 
 function showKeyboardUI() {
     document.body.classList.add('keyboard-open');
-    
+
     if (currentTab === 'diary_edit' || currentTab === 'diary_detail') return;
 
+    
+if (currentTab === 'chat_room') {
+    // 键盘弹出时，取消底部导航栏预留空间
+    const content = document.getElementById('content');
+
+    if (content) {
+        // 只保存第一次弹出键盘前的原始值
+        // 避免后续 resize 事件把 0px 当成原始值
+        if (content.dataset.chatOldPaddingBottom === undefined) {
+            content.dataset.chatOldPaddingBottom =
+                content.style.paddingBottom;
+        }
+
+        content.style.paddingBottom = '0px';
+    }
+
+    syncChatRoomKeyboardLayout();
+    return;
+}
+
+
     const t = document.activeElement;
+
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) {
         setTimeout(() => {
-            try { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (err) {}
+            try {
+                t.scrollIntoView({
+                    block: 'center',
+                    behavior: 'smooth'
+                });
+            } catch (err) {}
         }, 100);
     }
 }
 
 function hideKeyboardUI() {
     document.body.classList.remove('keyboard-open');
+
+    // 键盘收起后恢复聊天页原来的满屏布局
+    restoreChatRoomKeyboardLayout();
+
+    // 恢复聊天页面原本的底部预留空间
+    const content = document.getElementById('content');
+    if (content && content.dataset.chatOldPaddingBottom !== undefined) {
+        content.style.paddingBottom = content.dataset.chatOldPaddingBottom;
+        delete content.dataset.chatOldPaddingBottom;
+    }
 }
+
 
 if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', () => {
@@ -12975,34 +15717,80 @@ if (window.visualViewport) {
         const keyboardHeight = _initialVH - currentVH;
 
         if (keyboardHeight > 100) {
+            // 键盘已经弹出
+            _keyboardIsOpen = true;
             showKeyboardUI();
-        } else {
-            hideKeyboardUI();
-            _initialVH = currentVH;
+
+        } else if (keyboardHeight < 60) {
+            // 键盘基本完全收起后，才恢复页面
+            if (_keyboardIsOpen) {
+                hideKeyboardUI();
+            }
+
+            _keyboardIsOpen = false;
+
+            // 只在视口恢复到原始高度后更新基准
+            if (currentVH > _initialVH) {
+                _initialVH = currentVH;
+            }
+
+        } else if (_keyboardIsOpen && currentTab === 'chat_room') {
+            // 键盘动画过程中继续同步聊天页高度
+            syncChatRoomKeyboardLayout();
         }
-        
+
         // 每次视口变化，重绘日记页布局
-        if (currentTab === 'diary_edit') _applyDiaryLayout();
+        if (currentTab === 'diary_edit') {
+            _applyDiaryLayout();
+        }
+    });
+
+    // Chrome 可能在键盘弹出时单独改变可视视口偏移
+    // 因此额外监听 visualViewport 的滚动
+    window.visualViewport.addEventListener('scroll', () => {
+        if (_keyboardIsOpen && currentTab === 'chat_room') {
+            syncChatRoomKeyboardLayout();
+        }
     });
 
     // 旋转屏幕时重置
     window.addEventListener('orientationchange', () => {
         setTimeout(() => {
             _initialVH = window.visualViewport.height;
-            if (currentTab === 'diary_edit') _applyDiaryLayout();
+
+            if (currentTab === 'diary_edit') {
+                _applyDiaryLayout();
+            }
         }, 300);
     });
+
 } else {
     // 老旧浏览器兜底（只改状态类）
     document.addEventListener('focusin', (e) => {
         const t = e.target;
-        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) {
-            if (_keyboardHideTimer) { clearTimeout(_keyboardHideTimer); _keyboardHideTimer = null; }
+
+        if (
+            t &&
+            (
+                t.tagName === 'INPUT' ||
+                t.tagName === 'TEXTAREA' ||
+                t.isContentEditable
+            )
+        ) {
+            if (_keyboardHideTimer) {
+                clearTimeout(_keyboardHideTimer);
+                _keyboardHideTimer = null;
+            }
+
             showKeyboardUI();
         }
     });
+
     document.addEventListener('focusout', () => {
-        if (_keyboardHideTimer) clearTimeout(_keyboardHideTimer);
+        if (_keyboardHideTimer) {
+            clearTimeout(_keyboardHideTimer);
+        }
+
         _keyboardHideTimer = setTimeout(hideKeyboardUI, 120);
     });
 }
