@@ -3238,12 +3238,21 @@ function renderSyncCard() {
             ` : `
             <div class="space-y-2">
                 <div class="flex justify-between items-center">
-                    <div class="min-w-0 flex-1">
-                        <i data-lucide="check-circle" class="w-4 h-4 text-green-500 inline mr-1"></i>
-                        <span class="text-xs text-gray-700">已登录 <strong class="truncate">${escapeHtml(appData.settings.giteeFilename || '未命名')}</strong></span>
-                    </div>
-                    <button onclick="reconfigureCloud()" class="bg-gradient-to-r from-blue-500 to-blue-600 text-white px-3 py-1 rounded-lg text-xs font-semibold shadow-sm flex-shrink-0">修改</button>
-                </div>
+    <div class="min-w-0 flex-1">
+        <i data-lucide="check-circle" class="w-4 h-4 text-green-500 inline mr-1"></i>
+        <span class="text-xs text-gray-700">已登录 <strong class="truncate">${escapeHtml(appData.settings.giteeFilename || '未命名')}</strong></span>
+    </div>
+    <div class="flex items-center gap-2 flex-shrink-0">
+        <button
+            onclick="oneClickFill()"
+            class="bg-gradient-to-r from-blue-500 to-blue-600 text-white px-3 py-1 rounded-lg text-xs font-semibold shadow-sm"
+        >一键填充</button>
+        <button
+            onclick="reconfigureCloud()"
+            class="bg-gradient-to-r from-blue-500 to-blue-600 text-white px-3 py-1 rounded-lg text-xs font-semibold shadow-sm"
+        >修改</button>
+    </div>
+</div>
                 <div class="flex gap-2 justify-center">
                     <button onclick="handleSyncClick()" class="flex-1 btn-primary py-2.5 rounded-lg text-xs font-semibold">一键同步</button>
                 </div>
@@ -8527,13 +8536,17 @@ function switchRecordType(type) {
     showAddBillModal(true);
 }
 
+
 function saveBillRecord() {
     if (!billDraft) return;
-    if (billDraft.date > formatDateLocal(new Date())) { showToast('不能记录未来日期的账目'); return; }
-    
+    if (billDraft.date > formatDateLocal(new Date())) {
+        showToast('不能记录未来日期的账目');
+        return;
+    }
+
     const isExpense = (billDraft.type === 'expense');
     let amount;
-    
+
     const insurance = parseFloat(document.getElementById('insurance-amount')?.value) || 0;
     const tax = parseFloat(document.getElementById('tax-amount')?.value) || 0;
     const social = parseFloat(document.getElementById('social-amount')?.value) || 0;
@@ -8544,92 +8557,135 @@ function saveBillRecord() {
     if (billDraft.type === 'work') {
         workHours = parseFloat(document.getElementById('work-hours').value);
         workPrice = parseFloat(document.getElementById('work-price').value);
-        if (!workHours || !workPrice) { showToast('请填写时长和时薪'); return; }
+        if (!workHours || !workPrice) {
+            showToast('请填写时长和时薪');
+            return;
+        }
         amount = (workHours * workPrice) - insurance;
     } else if (billDraft.type === 'monthly') {
         baseAmount = parseFloat(document.getElementById('bill-amount').value);
-        if (!baseAmount || baseAmount <= 0) { showToast('请输入金额'); return; }
+        if (!baseAmount || baseAmount <= 0) {
+            showToast('请输入金额');
+            return;
+        }
         amount = baseAmount - tax - social;
     } else if (billDraft.type === 'daily') {
         baseAmount = parseFloat(document.getElementById('bill-amount').value);
-        if (!baseAmount || baseAmount <= 0) { showToast('请输入金额'); return; }
+        if (!baseAmount || baseAmount <= 0) {
+            showToast('请输入金额');
+            return;
+        }
         amount = baseAmount - insurance;
     } else {
         amount = parseFloat(document.getElementById('bill-amount').value);
-        if (!amount || amount <= 0) { showToast('请输入金额'); return; }
+        if (!amount || amount <= 0) {
+            showToast('请输入金额');
+            return;
+        }
     }
 
-    if (amount <= 0) { showToast('扣除后金额必须大于0'); return; }
+    if (amount <= 0) {
+        showToast('扣除后金额必须大于0');
+        return;
+    }
 
-    // 2.2 核心：note 只存纯备注，subCategory 独立字段
+    // note 只存纯备注，subCategory 独立字段
     const note = document.getElementById('bill-note').value;
-    const category = isExpense ? billDraft.category : (billDraft.type === 'monthly' ? 'salary' : 'other');
+    const category = isExpense
+        ? billDraft.category
+        : (billDraft.type === 'monthly' ? 'salary' : 'other');
     const payMethod = billDraft.payMethod || '';
     const subCategory = isExpense ? (billDraft.subCategory || '') : '';
 
     const recordExtras = { insurance, tax, social, payMethod, subCategory };
     const editingId = billDraft.editingId;
 
-if (editingId) {
-    // 先判断原记录属于哪种类型。
-    const hadIncome = appData.incomes.some(
-        i => i.id === editingId
-    );
+    if (editingId) {
+        // 修改已有记录：先判断原记录类型
+        const hadIncome = appData.incomes.some(
+            i => i.id === editingId
+        );
 
-    const hadExpense = appData.expenses.some(
-        e => e.id === editingId
-    );
+        const hadExpense = appData.expenses.some(
+            e => e.id === editingId
+        );
 
-    // 如果从收入改为支出，标记原收入已删除。
-    if (isExpense && hadIncome) {
-        addSyncTombstone('bills', 'income', editingId);
-    }
+        if (isExpense && hadIncome) {
+            addSyncTombstone('bills', 'income', editingId);
+        }
 
-    // 如果从支出改为收入，标记原支出已删除。
-    if (!isExpense && hadExpense) {
-        addSyncTombstone('bills', 'expense', editingId);
-    }
+        if (!isExpense && hadExpense) {
+            addSyncTombstone('bills', 'expense', editingId);
+        }
 
-    // 移除旧记录，再保存修改后的记录。
-    appData.expenses = appData.expenses.filter(
-        e => e.id !== editingId
-    );
+        appData.expenses = appData.expenses.filter(
+            e => e.id !== editingId
+        );
 
-    appData.incomes = appData.incomes.filter(
-        i => i.id !== editingId
-    );
+        appData.incomes = appData.incomes.filter(
+            i => i.id !== editingId
+        );
 
-    if (isExpense) {
-        appData.expenses.push({
-            id: editingId,
-            date: billDraft.date,
-            amount,
-            category,
-            note,
-            updatedAt: Date.now(),
-            ...recordExtras
-        });
+        if (isExpense) {
+            appData.expenses.push({
+                id: editingId,
+                date: billDraft.date,
+                amount,
+                category,
+                note,
+                updatedAt: Date.now(),
+                ...recordExtras
+            });
+        } else {
+            appData.incomes.push({
+                id: editingId,
+                date: billDraft.date,
+                amount,
+                category,
+                note,
+                recordType: billDraft.type,
+                hours: workHours,
+                pricePerHour: workPrice,
+                updatedAt: Date.now(),
+                ...recordExtras
+            });
+        }
     } else {
-        appData.incomes.push({
-            id: editingId,
-            date: billDraft.date,
-            amount,
-            category,
-            note,
-            recordType: billDraft.type,
-            hours: workHours,
-            pricePerHour: workPrice,
-            updatedAt: Date.now(),
-            ...recordExtras
-        });
+        // 新增记录
+        const id = Date.now().toString();
+
+        if (isExpense) {
+            appData.expenses.push({
+                id,
+                date: billDraft.date,
+                amount,
+                category,
+                note,
+                updatedAt: Date.now(),
+                ...recordExtras
+            });
+        } else {
+            appData.incomes.push({
+                id,
+                date: billDraft.date,
+                amount,
+                category,
+                note,
+                recordType: billDraft.type,
+                hours: workHours,
+                pricePerHour: workPrice,
+                updatedAt: Date.now(),
+                ...recordExtras
+            });
+        }
     }
-}
 
     saveData();
-    showToast('保存成功'); 
-    closeCenterModal(); 
+    showToast('保存成功');
+    closeCenterModal();
     switchTab('bill', true);
 }
+
 
 function editRecord(id, isIncome) {
     const record = isIncome ? appData.incomes.find(i => i.id === id) : appData.expenses.find(e => e.id === id);
@@ -8810,10 +8866,7 @@ function renderMeView() {
                     <div class="flex items-center gap-2.5"><i data-lucide="upload" class="w-4 h-4 text-green-500"></i><span class="text-sm font-medium">导入数据</span></div>
                     <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-gray-400"></i>
                 </div>
-                <div class="setting-item" onclick="oneClickFill()">
-                    <div class="flex items-center gap-2.5"><i data-lucide="wand-2" class="w-4 h-4 text-purple-500"></i><span class="text-sm font-medium">一键填充</span></div>
-                    <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-gray-400"></i>
-                </div>
+                
                                 <!-- 🌟 共享控制台入口 -->
 <div class="setting-item" onclick="showShareSettingsModal()">
     <div class="flex items-center gap-2.5">
@@ -17812,7 +17865,7 @@ const data = views[tab];
     let pageDiv = document.getElementById('page-wrapper-' + tab);
     const isSamePageRefresh = (tab === previousTab);
     
-    if (!pageDiv || forceRender || isSamePageRefresh) {
+    if (!pageDiv || forceRender || isSamePageRefresh || (tab === 'bill' && tab !== previousTab)) {
         if (!pageDiv) {
             pageDiv = document.createElement('div');
             pageDiv.id = 'page-wrapper-' + tab;
