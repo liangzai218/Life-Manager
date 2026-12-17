@@ -3221,10 +3221,13 @@ function renderSyncCard() {
                         class="bg-gradient-to-r from-blue-500 to-blue-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm mt-[3px]"
                     >一键填充</button>
 
-                    <div class="flex flex-col items-end gap-1">
-                        <div class="toggle ${appData.settings.autoSync ? 'active' : ''}" onclick="toggleAutoSync()"></div>
-                        <p class="text-[10px] text-gray-500">自动同步</p>
-                    </div>
+                    <button
+    onclick="toggleAutoSync()"
+    class="${appData.settings.autoSync
+        ? 'bg-gradient-to-r from-blue-500 to-blue-600 text-white shadow-sm'
+        : 'bg-white text-gray-600 border border-gray-200 shadow-sm'
+    } px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap mt-[3px]"
+>自动同步</button>
                 </div>
             </div>
             ${showConfigForm ? `
@@ -3505,24 +3508,54 @@ function addTask() {
     switchTab('finish'); // 数据变动自动刷新当前页
 }
 
+
 function toggleTaskComplete(taskId) {
     const task = appData.tasks.find(t => t.id === taskId);
-    if (!task) { showToast('任务不存在'); return; }
+    if (!task) {
+        showToast('任务不存在');
+        return;
+    }
+
     const today = new Date().toDateString();
-    const index = task.completions.findIndex(c => new Date(c.date).toDateString() === today);
+    const index = task.completions.findIndex(
+        c => new Date(c.date).toDateString() === today
+    );
+
     if (index >= 0) {
+        const completion = task.completions[index];
+
+        // 记录打卡删除标记，防止云端旧记录重新合并回来。
+        if (completion.id != null) {
+            addSyncTombstone(
+                'tasks',
+                'completion',
+                completion.id,
+                task.id
+            );
+        }
+
         task.completions.splice(index, 1);
         task.updatedAt = Date.now();
+
         saveData();
-        switchTab('finish'); showToast('已取消');
+        switchTab('finish');
+        showToast('已取消');
     } else {
-        task.completions.push({ id: Date.now().toString(), date: Date.now() });
+        task.completions.push({
+            id: Date.now().toString(),
+            date: Date.now()
+        });
+
         task.updatedAt = Date.now();
+
         saveData();
-        playSuccessSound(); showConfetti(); showToast('打卡成功');
+        playSuccessSound();
+        showConfetti();
+        showToast('打卡成功');
         switchTab('finish');
     }
 }
+
 
 function getHabitIcon(task) {
     const name = task.name;
@@ -3771,50 +3804,55 @@ function changeTaskStatsMonth(delta, taskId) {
 }
 
 // 🌟 处理日历点击补卡 / 取消打卡
+
 async function handleTaskCalendarClick(taskId, dateStr, hasRecord) {
     const task = appData.tasks.find(t => t.id === taskId);
     if (!task) return;
-    
+
     const todayStr = formatDateLocal(new Date());
-    
+
     // 防呆：未来不可操作
-    if (dateStr > todayStr) { 
-        showToast('不能对未来的日期操作'); 
-        return; 
+    if (dateStr > todayStr) {
+        showToast('不能对未来的日期操作');
+        return;
     }
 
     const targetTime = new Date(dateStr).toDateString();
-    const record = task.completions.find(c => new Date(c.date).toDateString() === targetTime);
+    const record = task.completions.find(
+        c => new Date(c.date).toDateString() === targetTime
+    );
 
-    // 🌟 核心提取逻辑：计算补卡操作的真实时间 + 跨年判断
+    // 计算补卡操作的真实时间 + 跨年判断
     const getTimeOrStatusText = (rec) => {
         if (!rec) return '';
+
         if (rec.isMakeup) {
-            // 补卡的真实操作时间藏在生成时的 id (Date.now()) 中
             const makeupTime = new Date(Number(rec.id));
             const target = new Date(rec.date);
-            
-            // 判断是否为同一年
-            const isSameYear = makeupTime.getFullYear() === target.getFullYear();
-            const yearStr = isSameYear ? '' : `${makeupTime.getFullYear()}/`;
-            
+
+            const isSameYear =
+                makeupTime.getFullYear() === target.getFullYear();
+            const yearStr = isSameYear
+                ? ''
+                : `${makeupTime.getFullYear()}/`;
+
             const month = makeupTime.getMonth() + 1;
             const day = makeupTime.getDate();
             const hours = String(makeupTime.getHours()).padStart(2, '0');
             const mins = String(makeupTime.getMinutes()).padStart(2, '0');
-            
+
             return `${yearStr}${month}/${day} ${hours}:${mins}`;
         }
-        // 正常打卡直接返回时间
+
         return formatTime(rec.date);
     };
 
-    // ================= 情况 1：点击的是【今天】 =================
+    // 点击今天：仍然只提示，不允许通过日历操作
     if (dateStr === todayStr) {
         if (hasRecord && record) {
             const timeText = getTimeOrStatusText(record);
             const title = record.isMakeup ? '补卡时间' : '打卡时间';
-            
+
             const html = `
                 <div class="flex flex-col text-center">
                     <div class="w-12 h-12 bg-green-50 rounded-full flex items-center justify-center mx-auto mb-3">
@@ -3832,58 +3870,99 @@ async function handleTaskCalendarClick(taskId, dateStr, hasRecord) {
         return;
     }
 
-    // ================= 情况 2：点击的是【历史日期】 =================
-    if (hasRecord && record) {
-        // 取消打卡
+    // ================= 历史日期：取消打卡 =================
+    if (record) {
         const timeText = getTimeOrStatusText(record);
-        const confirmMsg = record.isMakeup 
-            ? `该日记录于 ${timeText} 补卡，\n确定要取消吗？` 
+        const confirmMsg = record.isMakeup
+            ? `该日记录于 ${timeText} 补卡，\n确定要取消吗？`
             : `该日已在 ${timeText} 完成打卡，\n确定要取消吗？`;
 
         const confirmed = await showCustomConfirm(confirmMsg);
-        if (confirmed) {
-           
-const removedCompletions = task.completions.filter(
-    c => new Date(c.date).toDateString() === targetTime
-);
+        if (!confirmed) return;
 
-// 每条被取消的打卡分别记录删除标记。
-removedCompletions.forEach(completion => {
-    if (completion.id != null) {
-        addSyncTombstone(
-            'tasks',
-            'completion',
-            completion.id,
-            task.id
+        // 确认后重新获取当前数据，避免同步替换 appData 后操作旧对象。
+        const currentTask = appData.tasks.find(t => t.id === taskId);
+        if (!currentTask) {
+            showToast('任务数据已变化，请重新打开');
+            return;
+        }
+
+        const currentRecords = currentTask.completions.filter(
+            c => new Date(c.date).toDateString() === targetTime
         );
-    }
-});
 
-task.completions = task.completions.filter(
-    c => new Date(c.date).toDateString() !== targetTime
-);
-
-task.updatedAt = Date.now();
-saveData();
-
-            showTaskStats(taskId); // 重新渲染当前详情弹窗
-            showToast('已取消打卡');
-        }
-    } else {
-        // 补卡
-        const confirmed = await showCustomConfirm(`确定要在 ${dateStr} 补打卡吗？`);
-        if (confirmed) {
-            const targetDate = new Date(dateStr);
-            targetDate.setHours(12, 0, 0, 0); // 统一设为中午 12:00 用于日历归属
-            // 注意：这里的 id 使用 Date.now()，就是为了偷偷记录下真实的补卡操作时间
-            task.completions.push({ id: Date.now().toString(), date: targetDate.getTime(), isMakeup: true });
-            task.updatedAt = Date.now();
-            saveData();
+        // 等待确认期间记录已发生变化，不继续执行过期操作。
+        if (currentRecords.length === 0) {
             showTaskStats(taskId);
-            showToast('补卡成功');
+            showToast('记录状态已变化，请重新操作');
+            return;
         }
+
+        // 每条被取消的打卡分别记录删除标记。
+        currentRecords.forEach(completion => {
+            if (completion.id != null) {
+                addSyncTombstone(
+                    'tasks',
+                    'completion',
+                    completion.id,
+                    currentTask.id
+                );
+            }
+        });
+
+        currentTask.completions = currentTask.completions.filter(
+            c => new Date(c.date).toDateString() !== targetTime
+        );
+
+        currentTask.updatedAt = Date.now();
+
+        saveData();
+        showTaskStats(taskId);
+        showToast('已取消打卡');
+
+    } else {
+        // ================= 历史日期：补卡 =================
+        const confirmed = await showCustomConfirm(
+            `确定要在 ${dateStr} 补打卡吗？`
+        );
+        if (!confirmed) return;
+
+        // 确认后重新获取当前数据。
+        const currentTask = appData.tasks.find(t => t.id === taskId);
+        if (!currentTask) {
+            showToast('任务数据已变化，请重新打开');
+            return;
+        }
+
+        // 防止等待确认期间，同步或其他操作已经添加了这一天的记录。
+        const existingRecord = currentTask.completions.find(
+            c => new Date(c.date).toDateString() === targetTime
+        );
+
+        if (existingRecord) {
+            showTaskStats(taskId);
+            showToast('该日期已经有打卡记录');
+            return;
+        }
+
+        const targetDate = new Date(dateStr);
+        targetDate.setHours(12, 0, 0, 0);
+
+        // id 保留真实补卡操作时间。
+        currentTask.completions.push({
+            id: Date.now().toString(),
+            date: targetDate.getTime(),
+            isMakeup: true
+        });
+
+        currentTask.updatedAt = Date.now();
+
+        saveData();
+        showTaskStats(taskId);
+        showToast('补卡成功');
     }
 }
+
 
 async function deleteTask(taskId) {
     const confirmed = await showCustomConfirm('确定要删除此习惯吗？所有打卡记录也将被删除。');
@@ -16737,28 +16816,39 @@ function updatePrepayPreview(id) {
     `;
 }
 
+
 async function markInstallmentPrepaid(id) {
-    const c = appData.installments.find(x => x.id === id);
     const dateInput = document.getElementById('prepay-date');
-    if (!c || !dateInput) return;
-    
+    if (!dateInput) return;
+
     const prepaidDate = dateInput.value;
     const today = formatDateLocal(new Date());
-    if (prepaidDate < today) { showToast('结清日期不能早于今天'); return; }
+
+    if (prepaidDate < today) {
+        showToast('结清日期不能早于今天');
+        return;
+    }
 
     const confirmed = await showCustomConfirm(`确认于 ${prepaidDate} 结清该笔分期吗？`);
     if (!confirmed) return;
 
-    c.prepaid = true;
-    c.prepaidDate = prepaidDate;
-    c.updatedAt = Date.now();
+    // 确认框等待期间可能发生云同步，重新获取当前分期对象。
+    const currentInstallment = appData.installments.find(x => x.id === id);
+    if (!currentInstallment) {
+        showToast('该分期记录已不存在，请刷新后重试');
+        return;
+    }
+
+    currentInstallment.prepaid = true;
+    currentInstallment.prepaidDate = prepaidDate;
+    currentInstallment.updatedAt = Date.now();
 
     saveData();
     closeModal();
     switchTab('installments', true);
     showToast('分期已结清');
-    playSuccessSound();
 }
+
 
 async function deleteInstallment(id) {
     const confirmed = await showCustomConfirm('确定要删除此分期记录吗？');
