@@ -3210,14 +3210,21 @@ function renderSyncCard() {
     <div class="w-9 h-9 rounded-xl flex items-center justify-center text-white shadow-sm" style="background: linear-gradient(135deg, #60A5FA 0%, #3B82F6 100%);">
         <i data-lucide="git-branch" class="w-4 h-4"></i>
     </div>
-                    <div>
+                                        <div>
                         <p class="font-semibold text-sm">Gitee云同步</p>
                         <p class="text-[10px] text-gray-400">智能合并增量更新</p>
                     </div>
                 </div>
-                <div class="flex flex-col items-end gap-1">
-                    <div class="toggle ${appData.settings.autoSync ? 'active' : ''}" onclick="toggleAutoSync()"></div>
-                    <p class="text-[10px] text-gray-500">自动同步</p>
+                                <div class="flex items-start gap-3">
+                    <button
+                        onclick="oneClickFill()"
+                        class="bg-gradient-to-r from-blue-500 to-blue-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm mt-[3px]"
+                    >一键填充</button>
+
+                    <div class="flex flex-col items-end gap-1">
+                        <div class="toggle ${appData.settings.autoSync ? 'active' : ''}" onclick="toggleAutoSync()"></div>
+                        <p class="text-[10px] text-gray-500">自动同步</p>
+                    </div>
                 </div>
             </div>
             ${showConfigForm ? `
@@ -3243,10 +3250,6 @@ function renderSyncCard() {
         <span class="text-xs text-gray-700">已登录 <strong class="truncate">${escapeHtml(appData.settings.giteeFilename || '未命名')}</strong></span>
     </div>
     <div class="flex items-center gap-2 flex-shrink-0">
-        <button
-            onclick="oneClickFill()"
-            class="bg-gradient-to-r from-blue-500 to-blue-600 text-white px-3 py-1 rounded-lg text-xs font-semibold shadow-sm"
-        >一键填充</button>
         <button
             onclick="reconfigureCloud()"
             class="bg-gradient-to-r from-blue-500 to-blue-600 text-white px-3 py-1 rounded-lg text-xs font-semibold shadow-sm"
