@@ -770,7 +770,7 @@ body.chat-room-active {
 <!-- 全新的 iOS 风格滚轮日期选择器 -->
 <div id="custom-date-picker" class="center-modal-overlay" onclick="closeCustomDatePicker(event)">
     <div class="center-modal-content" onclick="event.stopPropagation()" style="width: 82%; max-width: 300px;">
-        <p class="text-center font-bold text-gray-800 mb-4">选择日期</p>
+        <p id="custom-date-picker-title" class="text-center font-bold text-gray-800 mb-4">选择日期</p>
         <div class="wheel-container">
             <div class="wheel-highlight"></div>
             <div class="wheel-mask"></div>
@@ -1047,7 +1047,7 @@ function setMenstrualViewSource(source) {
             appData.settings.partnerShareMenstrual === false ||
             appData.settings.partnerShareMenstrual === 'missing'
         ) {
-            showToast('对方已关闭权限');
+            showToast('对方已设置隐私');
             return;
         }
     }
@@ -1126,11 +1126,23 @@ function safeStorageRemove(key) {
 
 
 function loadData() {
+    // 保留启动前的默认数据；迁移中途异常时整体回退。
+    const initialAppData = JSON.parse(JSON.stringify(appData));
+
     const saved = safeStorageGet(STORAGE_KEY);
 
     if (saved) {
         try {
             const parsed = JSON.parse(saved);
+
+            if (
+                !parsed ||
+                typeof parsed !== 'object' ||
+                Array.isArray(parsed)
+            ) {
+                throw new Error('本地数据结构无效');
+            }
+
             let dataMigrated = false;
             let legacyBackupMigrated = false;
 
@@ -1166,6 +1178,14 @@ function loadData() {
                 )
             };
 
+            // 核心业务集合统一校验，避免非数组数据进入后续遍历和页面渲染。
+            ['tasks', 'incomes', 'expenses', 'notes'].forEach(key => {
+                if (!Array.isArray(appData[key])) {
+                    appData[key] = [];
+                    dataMigrated = true;
+                }
+            });
+
             // 设置结构发生变化时，标记为迁移数据，确保最终统一持久化
             if (
                 JSON.stringify(appData.settings) !==
@@ -1182,8 +1202,15 @@ function loadData() {
                 dataMigrated = true;
             }
 
-            if (!appData.menstrual) {
-                appData.menstrual = { records: [], loveDates: [] };
+            if (
+                !appData.menstrual ||
+                typeof appData.menstrual !== 'object' ||
+                Array.isArray(appData.menstrual)
+            ) {
+                appData.menstrual = {
+                    records: [],
+                    loveDates: []
+                };
                 dataMigrated = true;
             }
 
@@ -1197,7 +1224,11 @@ function loadData() {
                 dataMigrated = true;
             }
 
-            if (!appData.menstrualRemote) {
+            if (
+                !appData.menstrualRemote ||
+                typeof appData.menstrualRemote !== 'object' ||
+                Array.isArray(appData.menstrualRemote)
+            ) {
                 appData.menstrualRemote = {
                     records: [],
                     loveDates: []
@@ -1291,6 +1322,7 @@ function loadData() {
             // 损坏的元数据必须留给 smartSync 的校验流程发现，
             // 避免把异常 tombstones 清空后造成已删除记录重新出现。
 
+
             // 旧 backup key 迁移到 menstrualRemote，然后删除
             const legacyBackup = safeStorageGet(
                 LOCAL_MENSTRUAL_BACKUP_KEY
@@ -1300,33 +1332,53 @@ function loadData() {
                 try {
                     const bData = JSON.parse(legacyBackup);
 
+                    // 旧备份必须是有效对象；records 必须为数组。
+                    // 兼容早期没有 loveDates 字段的版本，
+                    // 但字段存在时必须为数组。
+                    if (
+                        !bData ||
+                        typeof bData !== 'object' ||
+                        Array.isArray(bData) ||
+                        !Array.isArray(bData.records) ||
+                        (
+                            bData.loveDates !== undefined &&
+                            !Array.isArray(bData.loveDates)
+                        )
+                    ) {
+                        throw new Error('旧经期备份结构无效');
+                    }
+
+                    const backupMenstrual = {
+                        records: bData.records,
+                        loveDates: Array.isArray(bData.loveDates)
+                            ? bData.loveDates
+                            : []
+                    };
+
                     if (!appData.settings.syncMenstrualFrom) {
                         // 没开只读：backup 里是本地数据，还原回 menstrual
-                        appData.menstrual = {
-                            records: bData.records || [],
-                            loveDates: bData.loveDates || []
-                        };
+                        appData.menstrual = backupMenstrual;
+
                     } else {
                         // 开了只读：backup 是本地数据，当前 menstrual 其实是远端数据
                         // 把当前 menstrual 当作远端，backup 当本地
                         appData.menstrualRemote = {
-                            records: appData.menstrual.records || [],
-                            loveDates: appData.menstrual.loveDates || []
+                            records: appData.menstrual.records,
+                            loveDates: appData.menstrual.loveDates
                         };
 
-                        appData.menstrual = {
-                            records: bData.records || [],
-                            loveDates: bData.loveDates || []
-                        };
+                        appData.menstrual = backupMenstrual;
                     }
 
                     dataMigrated = true;
                     legacyBackupMigrated = true;
 
                 } catch (e) {
+                    // 结构异常或解析失败时，保留原备份，不执行迁移和删除。
                     console.warn('旧经期备份迁移失败，保留原备份:', e);
                 }
             }
+
 
             lastSyncData = JSON.stringify(appData);
 
@@ -1354,7 +1406,14 @@ function loadData() {
             }
 
         } catch (e) {
-            console.error('加载数据失败', e);
+            console.error('加载数据失败，已停止启动并保留原始本地数据:', e);
+
+            // 放弃本次不完整的数据迁移，恢复启动前的默认数据。
+            appData = initialAppData;
+            lastSyncData = JSON.stringify(appData);
+
+            // 告诉启动流程：数据加载失败，不允许继续渲染和同步。
+            return false;
         }
     }
 
@@ -1394,18 +1453,27 @@ function loadData() {
         // 更新当前同步基准所属账号
         safeStorageSet(LAST_SYNC_ACCOUNT_KEY, accountKey);
     }
+
+    return true;
 }
 
 
 function saveLastSyncData() {
     const accountKey = getSyncAccountKey();
 
-    localStorage.setItem(
-        'life_manager_last_sync_data_' + accountKey,
-        lastSyncData
-    );
+    const baselineKey =
+        'life_manager_last_sync_data_' + accountKey;
 
-    localStorage.setItem(LAST_SYNC_ACCOUNT_KEY, accountKey);
+    // 先写入账号专属基准，成功后再更新归属标记。
+    if (!safeStorageSet(baselineKey, lastSyncData)) {
+        return false;
+    }
+
+    if (!safeStorageSet(LAST_SYNC_ACCOUNT_KEY, accountKey)) {
+        return false;
+    }
+
+    return true;
 }
 
         function migrateOldData(parsed) {
@@ -1676,7 +1744,7 @@ if (isAllowed && remoteData.menstrual) {
 // 单纯更新共享缓存则只保存本地，不上传缓存
 if (displaySourceChanged) {
     saveData();
-    showToast('对方已关闭经期共享，已自动切换为我的经期');
+    showToast('对方已设置隐私，自动切换为我的经期');
 } else {
     saveData(true);
 }
@@ -1699,7 +1767,7 @@ if (displaySourceChanged) {
 
             if (showResult && isAllowed) {
     if (!remoteData.menstrual) {
-        showToast('该文件内无经期数据');
+        showToast('对方无经期数据');
     } else {
         showToast('已更新共享数据');
     }
@@ -1853,18 +1921,41 @@ if (shouldFallbackToMine) {
     }
 }
 
+
 function saveData(skipAutoSync = false) {
-    // 🌟 核心修复：保证两边状态一致，优先使用可能从云端刚拉下来的顶层字段
+    // 保证两边状态一致，优先使用可能从云端刚拉下来的顶层字段。
     if (appData.shareModules) {
         appData.settings.shareModules = appData.shareModules;
     } else {
-        appData.shareModules = appData.settings.shareModules || { menstrual: true, goals: true };
+        appData.shareModules =
+            appData.settings.shareModules || {
+                menstrual: true,
+                goals: true
+            };
+
         appData.settings.shareModules = appData.shareModules;
     }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
-    
-    // 🌟 核心：数据一旦改变，立刻把除当前页面外的其他页面缓存 DOM 删掉
+
+    // 序列化也可能失败，单独捕获。
+    let serializedData;
+
+    try {
+        serializedData = JSON.stringify(appData);
+    } catch (e) {
+        console.error('本地数据序列化失败:', e);
+        showToast('本地数据保存失败，请稍后重试');
+        return false;
+    }
+
+    // 本地持久化失败时，不清理页面缓存，也不触发自动同步。
+    if (!safeStorageSet(STORAGE_KEY, serializedData)) {
+        showToast('本地保存失败，请检查设备存储空间');
+        return false;
+    }
+
+    // 数据保存成功后，再清理其他页面的缓存 DOM。
     const content = document.getElementById('content');
+
     if (content) {
         Array.from(content.children).forEach(child => {
             if (child.id !== 'page-wrapper-' + currentTab) {
@@ -1873,12 +1964,13 @@ function saveData(skipAutoSync = false) {
         });
     }
 
-    if (!skipAutoSync) {
-        if (appData.settings.autoSync) {
-            triggerSync(false);
-        }
+    if (!skipAutoSync && appData.settings.autoSync) {
+        triggerSync(false);
     }
+
+    return true;
 }
+
 
 // ==================== V2 同步删除标记 ====================
 
@@ -3186,7 +3278,7 @@ countdownCardHtml = `
                 task.completions.push({ id: Date.now().toString(), date: Date.now() });
                 task.updatedAt = Date.now();
                 saveData();
-                playSuccessSound(); showConfetti(); showToast('打卡成功');
+                playSuccessSound(); showConfetti();
                 switchTab('home');
             }
         }
@@ -3504,7 +3596,6 @@ function addTask() {
     appData.tasks.push({ id: Date.now().toString(), name, createdAt: Date.now(), updatedAt: Date.now(), completions: [] });
     saveData();
     closeCenterModal();
-    showToast('添加成功');
     switchTab('finish'); // 数据变动自动刷新当前页
 }
 
@@ -3539,7 +3630,6 @@ function toggleTaskComplete(taskId) {
 
         saveData();
         switchTab('finish');
-        showToast('已取消');
     } else {
         task.completions.push({
             id: Date.now().toString(),
@@ -3551,7 +3641,6 @@ function toggleTaskComplete(taskId) {
         saveData();
         playSuccessSound();
         showConfetti();
-        showToast('打卡成功');
         switchTab('finish');
     }
 }
@@ -3813,7 +3902,7 @@ async function handleTaskCalendarClick(taskId, dateStr, hasRecord) {
 
     // 防呆：未来不可操作
     if (dateStr > todayStr) {
-        showToast('不能对未来的日期操作');
+        showToast('未来日期不可操作');
         return;
     }
 
@@ -3865,13 +3954,21 @@ async function handleTaskCalendarClick(taskId, dateStr, hasRecord) {
             `;
             openCenterModal(html);
         } else {
-            showToast('今天请在打卡列表操作哦');
+            showToast('今天的请在列表页操作');
         }
         return;
     }
 
     // ================= 历史日期：取消打卡 =================
     if (record) {
+        // 记录确认前当天全部打卡的身份快照，防止等待期间误删新记录。
+        const originalRecordKeys = task.completions
+            .filter(c => new Date(c.date).toDateString() === targetTime)
+            .map(c =>
+                `${c.id == null ? '' : String(c.id)}|${Number(c.date) || 0}|${c.isMakeup ? 1 : 0}`
+            )
+            .sort();
+
         const timeText = getTimeOrStatusText(record);
         const confirmMsg = record.isMakeup
             ? `该日记录于 ${timeText} 补卡，\n确定要取消吗？`
@@ -3891,8 +3988,18 @@ async function handleTaskCalendarClick(taskId, dateStr, hasRecord) {
             c => new Date(c.date).toDateString() === targetTime
         );
 
-        // 等待确认期间记录已发生变化，不继续执行过期操作。
-        if (currentRecords.length === 0) {
+        // 等待确认期间记录被删除、替换或新增，都不继续执行过期操作。
+        const currentRecordKeys = currentRecords
+            .map(c =>
+                `${c.id == null ? '' : String(c.id)}|${Number(c.date) || 0}|${c.isMakeup ? 1 : 0}`
+            )
+            .sort();
+
+        if (
+            currentRecords.length === 0 ||
+            JSON.stringify(currentRecordKeys) !==
+            JSON.stringify(originalRecordKeys)
+        ) {
             showTaskStats(taskId);
             showToast('记录状态已变化，请重新操作');
             return;
@@ -3918,7 +4025,6 @@ async function handleTaskCalendarClick(taskId, dateStr, hasRecord) {
 
         saveData();
         showTaskStats(taskId);
-        showToast('已取消打卡');
 
     } else {
         // ================= 历史日期：补卡 =================
@@ -3959,7 +4065,6 @@ async function handleTaskCalendarClick(taskId, dateStr, hasRecord) {
 
         saveData();
         showTaskStats(taskId);
-        showToast('补卡成功');
     }
 }
 
@@ -3977,7 +4082,7 @@ if (task) {
 
 appData.tasks = appData.tasks.filter(t => t.id !== taskId);
     saveData();
-    showToast('已删除'); closeModal(); switchTab('finish');
+    closeModal(); switchTab('finish');
 }
 
 async function editTaskName(taskId) {
@@ -4016,8 +4121,7 @@ async function confirmEditTaskName(taskId) {
         const oldName = task.name;
         task.name = newName;
         task.updatedAt = Date.now();
-        saveData();
-        showToast('名称已修改'); 
+        saveData(); 
         
         // 🌟 关闭居中弹窗，并刷新打卡列表页
         closeCenterModal(); 
@@ -4277,7 +4381,7 @@ function addNote() {
     }
     appData.notes.push(note);
     saveData();
-    showToast('保存成功'); closeCenterModal(); switchTab('note');
+    closeCenterModal(); switchTab('note');
 }
 
 
@@ -5045,7 +5149,6 @@ textColor: window._tempTextColor || 'auto',   // 🌟 保存颜色
 
     if (!isAuto) {
         doDiaryExit();   // 统一退出：编辑回详情，新建回列表
-        showToast('已保存');
     }
 }
 
@@ -5472,12 +5575,12 @@ function togglePasswordDisplaySafe(noteId) {
 }
 function copyPassword(noteId) {
     const password = notePasswordsMap.get(noteId) || '';
-    if (password) navigator.clipboard.writeText(password).then(() => showToast('密码已复制'));
+    if (password) navigator.clipboard.writeText(password);
     else showToast('获取密码失败');
 }
 function copyToClipboard(el) { 
     const text = el.dataset.copy;
-    navigator.clipboard.writeText(text).then(() => showToast('已复制')); 
+    navigator.clipboard.writeText(text); 
 }
 
 async function deleteNote(noteId) {
@@ -5542,7 +5645,7 @@ function updateNote(noteId) {
         note.content = document.getElementById('edit-note-content').value;
     }
     saveData();
-    showToast('修改成功'); closeCenterModal(); switchTab('note');
+    closeCenterModal(); switchTab('note');
 }
 
 
@@ -6282,7 +6385,7 @@ function findAdjacentCompletedPeriod(dateStr, days = 2) {
 }
 
 async function handleSetPeriodStart(dateStr) {
-    if (isViewingPartnerMenstrual()) { showToast('共享经期为只读模式，无法操作'); return; }
+    if (isViewingPartnerMenstrual()) { showToast('不能操作他人经期'); return; }
     if (isFutureDate(dateStr)) { showToast('不能对未来日期操作'); return; }
     const existing = appData.menstrual.records.find(r => {
         const s = parseDate(r.startDate);
@@ -6305,7 +6408,7 @@ if (active) {
         active.startDate = dateStr;
         active.updatedAt = Date.now();
         saveData();
-        closeCenterModal(); refreshMenstrualView(); showToast('经期开始日期已更新');
+        closeCenterModal(); refreshMenstrualView();
         return;
     } else { showToast('已有活跃经期，不能新建'); return; }
 }
@@ -6325,16 +6428,16 @@ if (active) {
         }
         adjacent.updatedAt = Date.now();
         saveData();
-        closeCenterModal(); refreshMenstrualView(); showToast('经期已合并');
+        closeCenterModal(); refreshMenstrualView();
         return;
     }
     appData.menstrual.records.push({ id: Date.now().toString(), startDate: dateStr, endDate: null, isActive: true, updatedAt: Date.now() });
     saveData();
-    closeCenterModal(); refreshMenstrualView(); showToast('经期开始已记录'); playSuccessSound();
+    closeCenterModal(); refreshMenstrualView();  playSuccessSound();
 }
 
 function addPeriodEnd(dateStr) {
-    if (isViewingPartnerMenstrual()) { showToast('共享经期为只读模式，无法操作'); return; }
+    if (isViewingPartnerMenstrual()) { showToast('不能操作他人经期'); return; }
     const active = getActivePeriod();
     if (!active) { showToast('没有活跃经期'); return; }
     const start = parseDate(active.startDate);
@@ -6344,11 +6447,11 @@ function addPeriodEnd(dateStr) {
     active.isActive = false;
     active.updatedAt = Date.now();
     saveData();
-    closeCenterModal(); refreshMenstrualView(); showToast('经期结束已记录'); playSuccessSound();
+    closeCenterModal(); refreshMenstrualView();  playSuccessSound();
 }
 
 function handleModifyPeriodEnd(recordId, newEndDate) {
-    if (isViewingPartnerMenstrual()) { showToast('共享经期为只读模式，无法操作'); return; }
+    if (isViewingPartnerMenstrual()) { showToast('不能操作他人经期'); return; }
     const record = appData.menstrual.records.find(r => r.id === recordId);
     if (!record) { showToast('记录不存在'); return; }
     if (record.isActive) { showToast('不能修改活跃经期，请先结束'); return; }
@@ -6358,21 +6461,21 @@ function handleModifyPeriodEnd(recordId, newEndDate) {
     record.endDate = newEndDate;
     record.updatedAt = Date.now();
     saveData();
-    closeCenterModal(); refreshMenstrualView(); showToast('结束日期已更新');
+    closeCenterModal(); refreshMenstrualView(); 
 }
 
 function addLoveFromDate(dateStr) {
-    if (isViewingPartnerMenstrual()) { showToast('共享经期为只读模式，无法操作'); return; }
+    if (isViewingPartnerMenstrual()) { showToast('不能操作他人经期'); return; }
     if (!dateStr) dateStr = formatDateLocal(new Date());
-    if (isFutureDate(dateStr)) { showToast('不能对未来日期标记爱爱'); return; }
+    if (isFutureDate(dateStr)) { showToast('未来日期不能操作'); return; }
     if (appData.menstrual.loveDates.some(item => item.date === dateStr)) { showToast('该日已记录爱爱'); return; }
     appData.menstrual.loveDates.push({ id: Date.now().toString(), date: dateStr, updatedAt: Date.now() });
     saveData();
-    closeCenterModal(); refreshMenstrualView(); showToast('爱爱已记录 ❤️'); playSuccessSound();
+    closeCenterModal(); refreshMenstrualView();  playSuccessSound();
 }
 
 function removeLoveDate(dateStr) {
-    if (isViewingPartnerMenstrual()) { showToast('共享经期为只读模式，无法操作'); return; }
+    if (isViewingPartnerMenstrual()) { showToast('不能操作他人经期'); return; }
     const item = appData.menstrual.loveDates.find(item => item.date === dateStr);
     if (!item) { showToast('未找到记录'); return; }
     showCustomConfirm('确定删除该日的爱爱记录吗？').then(confirmed => {
@@ -6387,14 +6490,14 @@ appData.menstrual.loveDates =
     appData.menstrual.loveDates.filter(d => d.id !== item.id);
 
 saveData();
-        closeCenterModal(); refreshMenstrualView(); showToast('已删除');
+        closeCenterModal(); refreshMenstrualView();
     });
 }
 
 
 function deleteMenstrualRecord(recordId, clickedDate) {
     if (isViewingPartnerMenstrual()) {
-        showToast('共享经期为只读模式，无法操作');
+        showToast('不能操作他人经期');
         return;
     }
 
@@ -6431,7 +6534,6 @@ function deleteMenstrualRecord(recordId, clickedDate) {
         saveData();
         closeCenterModal();
         refreshMenstrualView();
-        showToast('已删除');
         return;
     }
 
@@ -6449,7 +6551,6 @@ function deleteMenstrualRecord(recordId, clickedDate) {
         saveData();
         closeCenterModal();
         refreshMenstrualView();
-        showToast('已删除');
         return;
     }
 
@@ -6466,7 +6567,6 @@ function deleteMenstrualRecord(recordId, clickedDate) {
     saveData();
     closeCenterModal();
     refreshMenstrualView();
-    showToast('已删除');
 }
 
 
@@ -7080,6 +7180,9 @@ let currentBillWeek = 1;
 // 月份切换时，保留 changeBillMonth() 已经计算好的目标周
 let billMonthNavigationInProgress = false;
 
+// 搜索跳转时，保留搜索指定的目标周
+let billSearchNavigationInProgress = false;
+
 // 记账列表：用户手动调整过的日期展开状态
 let billDayExpandedOverrides = new Map();
 
@@ -7265,6 +7368,10 @@ const SUBCATEGORY_MAP = {
 
 function openCenterModal(html, isNarrow = false, skipIcons = false, onRendered = null) {
     const content = document.querySelector('.center-modal-content');
+
+    // 每次打开通用弹窗时恢复默认内边距
+    content.style.padding = '';
+
     _closeCenterReturnAction = null; 
     if (isNarrow) {
         content.style.width = '65%';
@@ -7310,6 +7417,478 @@ function closeCenterModal(e) {
     }
 }
 
+// ==================== 账本预算统计 ====================
+
+// 获取有效的年月字符串
+function isValidBillMonth(monthStr) {
+    if (typeof monthStr !== 'string') return false;
+
+    if (!/^\d{4}-\d{2}$/.test(monthStr)) return false;
+
+    const [year, month] = monthStr.split('-').map(Number);
+
+    return (
+        year >= 1900 &&
+        year <= 9999 &&
+        month >= 1 &&
+        month <= 12
+    );
+}
+
+// 获取有效预算配置
+function getBillBudgetConfig() {
+    const budget = appData.settings?.billBudget;
+
+    if (!budget || typeof budget !== 'object') {
+        return null;
+    }
+
+    const amount = Number(budget.amount);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+        return null;
+    }
+
+    if (budget.mode === 'monthly') {
+        return {
+            mode: 'monthly',
+            amount
+        };
+    }
+
+    if (budget.mode === 'range') {
+        if (
+            !isValidBillMonth(budget.startMonth) ||
+            !isValidBillMonth(budget.endMonth) ||
+            budget.startMonth > budget.endMonth
+        ) {
+            return null;
+        }
+
+        return {
+            mode: 'range',
+            startMonth: budget.startMonth,
+            endMonth: budget.endMonth,
+            amount
+        };
+    }
+
+    return null;
+}
+
+// 获取当前账本月份的预算统计
+function getBillBudgetSummary() {
+    const budget = getBillBudgetConfig();
+
+    if (!budget) {
+        return {
+            configured: false,
+            mode: null,
+            amount: 0,
+            spent: 0,
+            remaining: 0
+        };
+    }
+
+    const currentYear = currentMonth.getFullYear();
+    const currentMonthNumber = currentMonth.getMonth() + 1;
+
+    const selectedMonth =
+        `${currentYear}-${String(currentMonthNumber).padStart(2, '0')}`;
+
+    let startMonth;
+    let endMonth;
+
+    if (budget.mode === 'monthly') {
+        startMonth = selectedMonth;
+        endMonth = selectedMonth;
+    } else {
+        startMonth = budget.startMonth;
+        endMonth = budget.endMonth;
+
+        if (
+            selectedMonth < startMonth ||
+            selectedMonth > endMonth
+        ) {
+            return {
+                configured: false,
+                mode: 'range',
+                amount: 0,
+                spent: 0,
+                remaining: 0
+            };
+        }
+    }
+
+    // 直接统计完整支出数据，不使用筛选后的列表数据。
+    const spent = (Array.isArray(appData.expenses)
+        ? appData.expenses
+        : []
+    ).reduce((sum, record) => {
+        if (!record || typeof record.date !== 'string') {
+            return sum;
+        }
+
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(record.date)) {
+            return sum;
+        }
+
+        const recordMonth = record.date.slice(0, 7);
+
+        if (
+            recordMonth < startMonth ||
+            recordMonth > endMonth
+        ) {
+            return sum;
+        }
+
+        const amount = Number(record.amount);
+
+        if (!Number.isFinite(amount)) {
+            return sum;
+        }
+
+        return sum + amount;
+    }, 0);
+
+    return {
+        configured: true,
+        mode: budget.mode,
+        amount: budget.amount,
+        spent,
+        remaining: budget.amount - spent
+    };
+}
+
+// ==================== 账本预算设置 ====================
+
+// 预算弹窗草稿，切换模式时保留输入内容
+let billBudgetDraft = null;
+
+
+// 打开预算设置
+function openBillBudgetModal() {
+    const currentBudget = getBillBudgetConfig();
+    const currentMonthStr =
+        `${currentMonth.getFullYear()}-${String(currentMonth.getMonth() + 1).padStart(2, '0')}`;
+
+    billBudgetDraft = {
+        mode: currentBudget?.mode || 'monthly',
+        amount: currentBudget ? String(currentBudget.amount) : '',
+        startMonth: currentBudget?.startMonth || currentMonthStr,
+        endMonth: currentBudget?.endMonth || currentMonthStr
+    };
+
+    renderBillBudgetModal();
+}
+
+
+// 渲染预算设置弹窗
+
+function renderBillBudgetModal() {
+    if (!billBudgetDraft) return;
+
+    const isMonthly = billBudgetDraft.mode === 'monthly';
+
+    const html = `
+        <div class="p-5">
+
+            <!-- 标题 -->
+            <div class="mb-5">
+                <h3 class="text-base font-bold text-gray-800">
+                    预算设置
+                </h3>
+                <p class="text-[11px] text-gray-400 mt-1">
+                    合理规划支出，让每一笔花费都心中有数
+                </p>
+            </div>
+
+            <!-- 预算模式 -->
+            <div class="grid grid-cols-2 gap-2 p-1 bg-gray-100 rounded-xl mb-4">
+                <button
+                    type="button"
+                    onclick="setBillBudgetMode('monthly')"
+                    class="py-2.5 rounded-lg text-xs font-semibold transition-all ${
+                        isMonthly
+                            ? 'bg-white text-blue-600 shadow-sm'
+                            : 'text-gray-500'
+                    }"
+                >
+                    每月预算
+                </button>
+
+                <button
+                    type="button"
+                    onclick="setBillBudgetMode('range')"
+                    class="py-2.5 rounded-lg text-xs font-semibold transition-all ${
+                        !isMonthly
+                            ? 'bg-white text-blue-600 shadow-sm'
+                            : 'text-gray-500'
+                    }"
+                >
+                    自定义区间
+                </button>
+            </div>
+
+            <!-- 模式说明 -->
+            <p class="text-[11px] text-gray-400 mb-4 leading-relaxed">
+                ${
+                    isMonthly
+                        ? '按账本当前月份统计全部支出，每月自动重新计算预算余额。'
+                        : '统计所选起止月份内的全部支出，开始和结束月份均包含。'
+                }
+            </p>
+
+            ${
+                isMonthly
+                    ? ''
+                    : `
+                        <!-- 起止年月：横向并排 -->
+                        <div class="grid grid-cols-2 gap-3 mb-5">
+
+                            <div>
+                                <label class="block text-xs text-gray-500 mb-2">
+                                    开始年月
+                                </label>
+
+                                <button
+                                    type="button"
+                                    onclick="pickBillBudgetMonth('startMonth')"
+                                    class="w-full flex items-center justify-between px-3 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-700"
+                                >
+                                    <span>${billBudgetDraft.startMonth.replace('-', '年')}月</span>
+                                    <i data-lucide="calendar" class="w-4 h-4 text-gray-400"></i>
+                                </button>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs text-gray-500 mb-2">
+                                    结束年月
+                                </label>
+
+                                <button
+                                    type="button"
+                                    onclick="pickBillBudgetMonth('endMonth')"
+                                    class="w-full flex items-center justify-between px-3 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-700"
+                                >
+                                    <span>${billBudgetDraft.endMonth.replace('-', '年')}月</span>
+                                    <i data-lucide="calendar" class="w-4 h-4 text-gray-400"></i>
+                                </button>
+                            </div>
+
+                        </div>
+                    `
+            }
+
+            <!-- 预算金额 -->
+            <div class="mb-5">
+                <label class="block text-xs text-gray-500 mb-2">
+                    ${isMonthly ? '每月预算金额' : '区间总预算金额'}
+                </label>
+
+                <div class="flex items-center bg-gray-50 border border-gray-200 rounded-xl px-3">
+                    <span class="text-gray-500 text-base mr-2">¥</span>
+
+                    <input
+                        id="bill-budget-amount"
+                        type="number"
+                        inputmode="decimal"
+                        min="0"
+                        step="0.01"
+                        placeholder="请输入预算金额"
+                        value="${billBudgetDraft.amount}"
+                        oninput="billBudgetDraft.amount = this.value"
+                        class="w-full py-3 bg-transparent text-base text-gray-800 outline-none"
+                    >
+                </div>
+            </div>
+
+            <!-- 底部操作 -->
+            <div class="flex gap-3">
+                ${
+                    getBillBudgetConfig()
+                        ? `
+                            <button
+                                type="button"
+                                onclick="clearBillBudget()"
+                                class="flex-1 py-3 rounded-xl text-sm font-semibold text-red-500 bg-red-50"
+                            >
+                                清除预算
+                            </button>
+                        `
+                        : ''
+                }
+
+                <button
+                    type="button"
+                    onclick="saveBillBudget()"
+                    class="flex-1 py-3 rounded-xl text-sm font-semibold text-white bg-blue-500 active:bg-blue-600"
+                >
+                    保存设置
+                </button>
+            </div>
+
+        </div>
+    `;
+
+    openCenterModal(html);
+
+    // 预算弹窗专用宽度和内边距，不影响其他弹窗
+    const modalContent = document.querySelector('.center-modal-content');
+
+    if (modalContent) {
+        modalContent.style.width = '90%';
+        modalContent.style.maxWidth = '360px';
+        modalContent.style.padding = '0';
+    }
+}
+
+
+
+// 切换预算模式
+function setBillBudgetMode(mode) {
+    if (!billBudgetDraft) return;
+    if (!['monthly', 'range'].includes(mode)) return;
+
+    const input = document.getElementById('bill-budget-amount');
+    if (input) {
+        billBudgetDraft.amount = input.value;
+    }
+
+    billBudgetDraft.mode = mode;
+    renderBillBudgetModal();
+}
+
+
+// 选择预算起止年月
+function pickBillBudgetMonth(field) {
+    if (!billBudgetDraft) return;
+    if (!['startMonth', 'endMonth'].includes(field)) return;
+
+    const initialMonth = billBudgetDraft[field];
+
+    openDatePickerEngine(`${initialMonth}-01`, {
+        monthOnly: true,
+        minYear: 1900,
+        maxYear: new Date().getFullYear() + 10,
+
+        onConfirm: (monthStr) => {
+            billBudgetDraft[field] = monthStr;
+            renderBillBudgetModal();
+        }
+    });
+}
+
+
+// 保存预算
+function saveBillBudget() {
+    if (!billBudgetDraft) return;
+
+    const input = document.getElementById('bill-budget-amount');
+    if (input) {
+        billBudgetDraft.amount = input.value;
+    }
+
+    const amount = Number(billBudgetDraft.amount);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+        showToast('请输入有效的预算金额');
+        return;
+    }
+
+    let newBudget;
+
+    if (billBudgetDraft.mode === 'monthly') {
+        newBudget = {
+            mode: 'monthly',
+            amount
+        };
+    } else {
+        if (
+            !isValidBillMonth(billBudgetDraft.startMonth) ||
+            !isValidBillMonth(billBudgetDraft.endMonth)
+        ) {
+            showToast('请选择有效的起止年月');
+            return;
+        }
+
+        if (billBudgetDraft.startMonth > billBudgetDraft.endMonth) {
+            showToast('结束年月不能早于开始年月');
+            return;
+        }
+
+        newBudget = {
+            mode: 'range',
+            startMonth: billBudgetDraft.startMonth,
+            endMonth: billBudgetDraft.endMonth,
+            amount
+        };
+    }
+
+    const previousBudget = appData.settings.billBudget
+        ? JSON.parse(JSON.stringify(appData.settings.billBudget))
+        : undefined;
+
+    appData.settings.billBudget = newBudget;
+
+    if (!saveData(true)) {
+        if (previousBudget === undefined) {
+            delete appData.settings.billBudget;
+        } else {
+            appData.settings.billBudget = previousBudget;
+        }
+
+        showToast('预算保存失败，请检查本地存储空间');
+        return;
+    }
+
+    billBudgetDraft = null;
+    closeCenterModal();
+
+    // 只重绘账本页面，不重置当前查看的月份和周数
+    const pageDiv = document.getElementById('page-wrapper-bill');
+    if (pageDiv) {
+        pageDiv.innerHTML = renderBillView();
+        updateIcons(pageDiv);
+        AssetEngine.hydrateImages(pageDiv);
+    }
+}
+
+
+// 清除预算
+async function clearBillBudget() {
+    const confirmed = await showCustomConfirm(
+        '确定清除当前预算设置吗？'
+    );
+
+    if (!confirmed) return;
+
+    const previousBudget = appData.settings.billBudget
+        ? JSON.parse(JSON.stringify(appData.settings.billBudget))
+        : undefined;
+
+    delete appData.settings.billBudget;
+
+    if (!saveData(true)) {
+        if (previousBudget !== undefined) {
+            appData.settings.billBudget = previousBudget;
+        }
+
+        showToast('预算清除失败，请检查本地存储空间');
+        return;
+    }
+
+    billBudgetDraft = null;
+    closeCenterModal();
+
+    const pageDiv = document.getElementById('page-wrapper-bill');
+    if (pageDiv) {
+        pageDiv.innerHTML = renderBillView();
+        updateIcons(pageDiv);
+        AssetEngine.hydrateImages(pageDiv);
+    }
+}
+
 // 主渲染
 function renderBillView() {
     const year = currentMonth.getFullYear();
@@ -7332,7 +7911,11 @@ function renderBillView() {
         .filter(e => e.date <= monthEndStr)
         .reduce((sum, e) => sum + Number(e.amount || 0), 0);
     const cumulativeBalance = cumulativeIn - cumulativeOut;
-    const startDay = (currentBillWeek - 1) * 7 + 1;
+
+// 当前账本月份对应的预算统计
+const billBudgetSummary = getBillBudgetSummary();
+
+const startDay = (currentBillWeek - 1) * 7 + 1;
     const endDay = currentBillWeek === 5 ? daysInMonth : currentBillWeek * 7;
     
     const recordsInWeek = {};
@@ -7430,7 +8013,7 @@ if (billDayAutoExpandNextRender) {
 
             return `
     <!-- 🌟 按天分组的无边框包裹层 -->
-    <div class="mb-5">
+<div>
 
         <!-- 日期头：可点击展开或收起 -->
         <button
@@ -7493,7 +8076,11 @@ if (billDayAutoExpandNextRender) {
 
                 return `
 <!-- 半透明通透悬浮卡片（0性能开销的类玻璃质感） -->
-<div class="bg-white/65 rounded-[13px] px-3 py-2 flex items-center justify-between shadow-[0_2px_10px_-4px_rgba(0,0,0,0.04)] border border-white/60 active:scale-[0.98] transition-transform cursor-pointer" onclick="showRecordActions('${r.id}', ${r.isIncome})">
+<div
+    id="bill-record-${r.isIncome ? 'income' : 'expense'}-${encodeURIComponent(String(r.id))}"
+    class="bg-white/65 rounded-[13px] px-3 py-2 flex items-center justify-between shadow-[0_2px_10px_-4px_rgba(0,0,0,0.04)] border border-white/60 active:scale-[0.98] transition-transform cursor-pointer"
+    onclick="showRecordActions('${r.id}', ${r.isIncome})"
+>
     
     <div class="flex items-center gap-2.5 flex-1 min-w-0">
         <!-- 图标底座微调：32px -->
@@ -7535,57 +8122,120 @@ if (billDayAutoExpandNextRender) {
             <!-- 🌟 拆分为两张独立卡片 -->
     <div class="mb-4">
         <!-- 卡片1：深色结余（独立全圆角，带阴影） -->
-        <div class="relative isolate rounded-[20px] shadow-[0_4px_16px_-4px_rgba(15,23,42,0.3)]" style="padding: 14px 16px 16px; background: radial-gradient(circle at top right, rgba(56, 189, 248, 0.15) 0%, transparent 50%), radial-gradient(circle at bottom left, rgba(139, 92, 246, 0.15) 0%, transparent 50%), linear-gradient(135deg, #1e293b 0%, #0f172a 100%);">
+        <div class="relative isolate rounded-[20px] shadow-[0_4px_16px_-4px_rgba(15,23,42,0.3)]" style="padding: 16px 16px 12px; background: radial-gradient(circle at top right, rgba(56, 189, 248, 0.15) 0%, transparent 50%), radial-gradient(circle at bottom left, rgba(139, 92, 246, 0.15) 0%, transparent 50%), linear-gradient(135deg, #1e293b 0%, #0f172a 100%);">
 
 <!-- 顶部高光细线 -->
 <div class="absolute top-0 left-0 right-0 h-[1px] pointer-events-none z-0" style="background: linear-gradient(90deg, transparent, rgba(255,255,255,0.3), transparent);"></div>
 
-<!-- 左右切换按钮 -->
-<button onclick="changeBillMonth(-1)" class="absolute left-2 top-1/2 -translate-y-1/2 p-1.5 text-white/80 bg-white/5 hover:bg-white/10 rounded-full active:scale-75 transition-all z-20"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+<!-- 账本预算入口 -->
+<button
+    type="button"
+    onclick="openBillBudgetModal()"
+    class="absolute right-12 top-2 p-1.5 text-white/70 bg-white/5 hover:bg-white/10 rounded-full active:scale-90 transition-all z-20"
+    aria-label="预算设置"
+>
+    <i data-lucide="wallet" class="w-4 h-4"></i>
+</button>
+
+<!-- 账本搜索入口 -->
+<button
+    type="button"
+    onclick="openBillSearch()"
+    class="absolute right-3 top-2 p-1.5 text-white/70 bg-white/5 hover:bg-white/10 rounded-full active:scale-90 transition-all z-20"
+    aria-label="搜索账本记录"
+>
+    <i data-lucide="search" class="w-4 h-4"></i>
+</button>
+
 
 <!-- 文字 -->
 <p class="text-center text-[11px] tracking-widest text-gray-400 mb-1 mt-1 z-10 relative">${year}年${month+1}月结余</p>
 
-<div class="flex justify-center mt-1.5 z-10 relative">
-    <div class="relative inline-flex items-center">
-        <span class="text-4xl font-bold leading-none text-white tracking-tight" style="font-variant-numeric: tabular-nums;">${toPlainNumber(Math.abs(balance)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}</span>
-        <div class="absolute right-full top-0 bottom-0 pr-1 flex items-center">
-            <span class="text-sm font-bold text-gray-400 mr-1" style="transform: translateY(-9px);">¥</span>
-            ${balance < 0 ? '<span class="text-3xl font-bold leading-none mr-0.5 text-white">-</span>' : ''}
+<!-- 月份切换按钮 + 结余金额 -->
+<div class="flex items-center justify-center mt-1.5 z-10 relative">
+
+    <!-- 左切换按钮 -->
+    <button onclick="changeBillMonth(-1)" class="p-1.5 text-white/80 bg-white/5 hover:bg-white/10 rounded-full active:scale-75 transition-all">
+        <i data-lucide="chevron-left" class="w-4 h-4"></i>
+    </button>
+
+    <!-- 结余金额 -->
+    <div class="flex-1 flex justify-center min-w-0">
+        <div class="relative inline-flex items-center">
+            <span class="text-[2.65rem] font-bold leading-none text-white tracking-tight" style="font-variant-numeric: tabular-nums;">${toPlainNumber(Math.abs(balance)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}</span>
+            <div class="absolute right-full top-0 bottom-0 pr-1 flex items-center">
+                <span class="text-sm font-bold text-gray-400 mr-1" style="transform: translateY(-9px);">¥</span>
+                ${balance < 0 ? '<span class="text-3xl font-bold leading-none mr-0.5 text-white">-</span>' : ''}
+            </div>
         </div>
     </div>
+
+    <!-- 右切换按钮 -->
+    <button onclick="changeBillMonth(1)" class="p-1.5 text-white/80 bg-white/5 hover:bg-white/10 rounded-full active:scale-75 transition-all">
+        <i data-lucide="chevron-right" class="w-4 h-4"></i>
+    </button>
+
 </div>
 
-<!-- 累计结余：底部左右对齐，避免文字和金额居中堆叠 -->
-<div class="flex items-center justify-between mt-3 pt-2 border-t border-white/10 z-10 relative">
-    <span class="text-[11px] text-gray-400">累计结余</span>
-    <span class="text-[12px] font-medium text-white/80" style="font-variant-numeric: tabular-nums;">
-        ¥${cumulativeBalance < 0 ? '-' : ''}${toPlainNumber(Math.abs(cumulativeBalance)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-    </span>
-</div>
-<button onclick="changeBillMonth(1)" class="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-white/80 bg-white/5 hover:bg-white/10 rounded-full active:scale-75 transition-all z-20"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
-        </div>
 
-        <!-- 卡片2：统计按钮卡片 -->
-<div class="bg-white rounded-[16px] p-2 mt-2 shadow-[0_2px_12px_-4px_rgba(0,0,0,0.04)] border border-gray-100/50">
-    <div class="grid grid-cols-3 gap-1.5"> <!-- 🌟 改为 grid-cols-3 -->
-        <div onclick="showStatsModal('category')" class="bg-gradient-to-b from-blue-50 to-blue-100/80 rounded-xl py-1.5 text-center cursor-pointer active:scale-95 transition-all shadow-sm border border-blue-200/60">
-            <span class="text-[11px] font-bold text-blue-600 flex items-center justify-center gap-1">
+<!-- 累计结余区域：分割线放在整个区域顶部 -->
+<div class="mt-2 pt-2 border-t border-white/10 z-10 relative">
+
+    <!-- 剩余预算 -->
+    <div class="flex items-center justify-between mb-0.5">
+        <span class="text-[11px] text-gray-400">
+            剩余预算 ·${billBudgetSummary.mode === 'range' ? '区间' : '本月'}
+        </span>
+
+        <span class="text-[12px] font-medium text-white/80" style="font-variant-numeric: tabular-nums;">
+            ${
+                billBudgetSummary.configured
+                    ? `¥${billBudgetSummary.remaining < 0 ? '-' : ''}${toPlainNumber(Math.abs(billBudgetSummary.remaining)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`
+                    : '未设置'
+            }
+        </span>
+    </div>
+
+    <!-- 累计结余 -->
+    <div class="flex items-center justify-between">
+        <span class="text-[11px] text-gray-400">累计结余</span>
+
+        <span class="text-[12px] font-medium text-white/80" style="font-variant-numeric: tabular-nums;">
+            ¥${cumulativeBalance < 0 ? '-' : ''}${toPlainNumber(Math.abs(cumulativeBalance)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+        </span>
+    </div>
+
+</div>
+
+</div>
+<!-- 深色结余卡片到此结束 -->
+
+
+<!-- 卡片2：统计按钮卡片（统一浅色风格） -->
+<div class="rounded-[16px] p-1.5 mt-2 bg-[#EEF2F6] border border-[#E2E8F0] shadow-[0_2px_8px_-4px_rgba(15,23,42,0.06)]">
+    <div class="grid grid-cols-3 gap-1.5">
+
+        <div onclick="showStatsModal('category')" class="bg-[#F8FAFC] rounded-xl py-2 text-center cursor-pointer active:scale-95 transition-all border border-[#E2E8F0]">
+            <span class="text-[11px] font-semibold text-slate-600 flex items-center justify-center gap-1">
                 <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i> 数据统计
             </span>
         </div>
-        <div onclick="switchTab('goals')" class="bg-gradient-to-b from-purple-50 to-purple-100/80 rounded-xl py-1.5 text-center cursor-pointer active:scale-95 transition-all shadow-sm border border-purple-200/60">
-            <span class="text-[11px] font-bold text-purple-600 flex items-center justify-center gap-1">
+
+        <div onclick="switchTab('goals')" class="bg-[#F8FAFC] rounded-xl py-2 text-center cursor-pointer active:scale-95 transition-all border border-[#E2E8F0]">
+            <span class="text-[11px] font-semibold text-slate-600 flex items-center justify-center gap-1">
                 <i data-lucide="target" class="w-3.5 h-3.5"></i> 心愿储蓄
             </span>
         </div>
-        <div onclick="switchTab('installments')" class="bg-gradient-to-b from-orange-50 to-orange-100/80 rounded-xl py-1.5 text-center cursor-pointer active:scale-95 transition-all shadow-sm border border-orange-200/60">
-            <span class="text-[11px] font-bold text-orange-600 flex items-center justify-center gap-1">
+
+        <div onclick="switchTab('installments')" class="bg-[#F8FAFC] rounded-xl py-2 text-center cursor-pointer active:scale-95 transition-all border border-[#E2E8F0]">
+            <span class="text-[11px] font-semibold text-slate-600 flex items-center justify-center gap-1">
                 <i data-lucide="credit-card" class="w-3.5 h-3.5"></i> 分期还款
             </span>
         </div>
+
     </div>
 </div>
+
 
 </div>
            
@@ -7619,6 +8269,355 @@ ${!_filterLabel ? `
         </div>
     `;
 }
+
+
+// ==================== 账本历史记录搜索 ====================
+
+// 打开账本搜索半屏弹窗
+function openBillSearch() {
+    const html = `
+        <div class="p-5 flex flex-col max-h-[78vh]">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-base font-bold text-gray-800">账本搜索</h3>
+                <button
+                    onclick="closeModal()"
+                    class="p-2 rounded-full bg-gray-100 text-gray-500"
+                >
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <div class="relative mb-3">
+                <i
+                    data-lucide="search"
+                    class="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2"
+                ></i>
+
+                <input
+    id="bill-search-input"
+    type="text"
+                    autocomplete="off"
+                    placeholder="搜索金额或备注"
+                    oninput="searchBillRecords()"
+                    class="w-full bg-gray-100 rounded-xl py-3 pl-9 pr-10 text-sm outline-none focus:ring-2 focus:ring-blue-100"
+                >
+
+                <button
+                    type="button"
+                    onclick="clearBillSearch()"
+                    class="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-gray-400"
+                >
+                    <i data-lucide="x-circle" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- 搜索结果数量 -->
+<div
+    id="bill-search-count"
+    class="text-[10px] text-gray-400 mb-2 px-1"
+></div>
+
+            <div
+                id="bill-search-results"
+                class="flex-1 min-h-0 overflow-y-auto space-y-2 pb-2"
+                style="scrollbar-width:none;"
+            >
+            </div>
+        </div>
+    `;
+
+    openModal(html);
+
+    setTimeout(() => {
+        document.getElementById('bill-search-input')?.focus();
+    }, 100);
+}
+
+
+// 清空搜索关键词
+function clearBillSearch() {
+    const input = document.getElementById('bill-search-input');
+    if (!input) return;
+
+    input.value = '';
+    searchBillRecords();
+    input.focus();
+}
+
+
+
+function searchBillRecords() {
+    const input = document.getElementById('bill-search-input');
+    const resultsBox = document.getElementById('bill-search-results');
+    const countBox = document.getElementById('bill-search-count');
+
+    if (!input || !resultsBox) return;
+
+    const keyword = input.value.trim().toLowerCase();
+
+    if (!keyword) {
+    if (countBox) {
+        countBox.textContent = '';
+    }
+
+    resultsBox.innerHTML = '';
+    return;
+}
+
+    const allRecords = [];
+
+    const collectRecords = (records, isIncome) => {
+        if (!Array.isArray(records)) return;
+
+        records.forEach(record => {
+            if (!record || record.id == null) return;
+
+            const date = record.date;
+
+            if (
+                typeof date !== 'string' ||
+                !/^\d{4}-\d{2}-\d{2}$/.test(date)
+            ) {
+                return;
+            }
+
+            const parsedDate = new Date(`${date}T12:00:00`);
+
+            if (
+                Number.isNaN(parsedDate.getTime()) ||
+                formatDateLocal(parsedDate) !== date
+            ) {
+                return;
+            }
+
+            const note = String(record.note || '');
+            const amount = String(Number(record.amount || 0));
+
+            if (
+                note.toLowerCase().includes(keyword) ||
+                amount.includes(keyword)
+            ) {
+                allRecords.push({
+                    ...record,
+                    isIncome,
+                    date
+                });
+            }
+        });
+    };
+
+    collectRecords(appData.incomes, true);
+    collectRecords(appData.expenses, false);
+
+    // 日期从新到旧
+    allRecords.sort((a, b) => {
+        if (a.date !== b.date) {
+            return b.date.localeCompare(a.date);
+        }
+
+        const timeA = a.updatedAt || Number(a.id) || 0;
+        const timeB = b.updatedAt || Number(b.id) || 0;
+
+        return timeB - timeA;
+    });
+
+    // 显示搜索数量
+    if (countBox) {
+        countBox.textContent = `找到 ${allRecords.length} 条记录`;
+    }
+
+    if (allRecords.length === 0) {
+        resultsBox.innerHTML = `
+            <div class="text-center text-gray-400 text-xs py-10">
+                没有找到符合条件的记录
+            </div>
+        `;
+        return;
+    }
+
+    resultsBox.innerHTML = allRecords.map(record => {
+        const safeId = encodeURIComponent(String(record.id));
+
+        let typeName = '';
+        let icon = '';
+
+        if (record.isIncome) {
+            if (record.recordType === 'work') {
+                typeName = '日结';
+                icon = '🔧';
+            } else if (record.recordType === 'monthly') {
+                typeName = '月薪';
+                icon = '💼';
+            } else {
+                typeName = '兼职';
+                icon = '🐠';
+            }
+        } else {
+            typeName = record.subCategory || record.category || '其他';
+
+            const catConfig = EXPENSE_CATEGORIES.find(
+                c => c.name === record.category
+            );
+
+            icon = catConfig ? catConfig.icon : '⭕';
+        }
+
+        const hasNote = !!(record.note && record.note.trim());
+
+        const amountColor = record.isIncome
+            ? 'text-emerald-500'
+            : 'text-gray-800';
+
+        const dateText = `${Number(record.date.slice(5, 7))}月${Number(record.date.slice(8, 10))}日`;
+
+        return `
+            <div
+                onclick="goToBillRecord('${safeId}', ${record.isIncome})"
+                class="bg-[#F5F8FD] rounded-[13px] px-3 py-2 flex items-center justify-between shadow-[0_2px_8px_-3px_rgba(50,80,120,0.08)] border border-[#E6EDF7] active:scale-[0.98] transition-transform cursor-pointer"
+            >
+
+                <div class="flex items-center gap-2.5 flex-1 min-w-0">
+
+                    <div class="w-[32px] h-[32px] rounded-[9px] bg-white flex items-center justify-center text-[17px] flex-shrink-0 border border-[#E8EEF6]">
+                        ${icon}
+                    </div>
+
+                    <div class="min-w-0 flex-1">
+                        <p class="text-[13px] text-gray-800 font-bold truncate leading-tight">
+                            ${escapeHtml(typeName)}
+                        </p>
+
+                        ${hasNote
+                            ? `<p class="text-[10px] text-gray-400 font-normal truncate mt-0.5 leading-tight">${escapeHtml(record.note)}</p>`
+                            : ''
+                        }
+                    </div>
+                </div>
+
+                <div class="flex flex-col items-end flex-shrink-0 ml-2">
+                    <span class="text-[14px] font-black tracking-tight leading-tight ${amountColor}">
+                        ¥${toPlainNumber(record.amount)}
+                    </span>
+
+                    <span class="text-[9px] text-gray-400 font-medium mt-0.5 leading-tight whitespace-nowrap">
+                        ${dateText}
+                    </span>
+                </div>
+
+            </div>
+        `;
+    }).join('');
+
+    updateIcons(resultsBox);
+}
+
+
+
+
+function goToBillRecord(encodedId, isIncome) {
+    const recordId = decodeURIComponent(encodedId);
+
+    const records = isIncome
+        ? appData.incomes
+        : appData.expenses;
+
+    const record = records.find(
+        item => String(item.id) === recordId
+    );
+
+    if (!record || !record.date) {
+        showToast('这条记录已不存在');
+        return;
+    }
+
+    const dateParts = record.date.split('-');
+
+    if (
+        dateParts.length !== 3 ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(record.date)
+    ) {
+        showToast('记录日期无效');
+        return;
+    }
+
+    const year = Number(dateParts[0]);
+    const month = Number(dateParts[1]);
+    const day = Number(dateParts[2]);
+
+    // 清除原有筛选
+    billFilter.category = null;
+    billFilter.payMethod = null;
+    billFilter.recordType = null;
+
+    // 设置目标月份和周
+    currentMonth = new Date(year, month - 1, 1);
+    currentBillWeek = Math.ceil(day / 7);
+
+    // 临时展开目标日期，并保存原来的展开状态
+    const expansionKey = `normal:${record.date}`;
+    const hadPreviousOverride = billDayExpandedOverrides.has(expansionKey);
+    const previousOverride = billDayExpandedOverrides.get(expansionKey);
+
+    billDayExpandedOverrides.set(expansionKey, true);
+
+    // 定位结束后恢复原来的展开状态
+    const restoreExpansionState = () => {
+        if (hadPreviousOverride) {
+            billDayExpandedOverrides.set(
+                expansionKey,
+                previousOverride
+            );
+        } else {
+            billDayExpandedOverrides.delete(expansionKey);
+        }
+    };
+
+    closeModal();
+
+    // 告诉 switchTab 保留搜索指定的周数
+    billSearchNavigationInProgress = true;
+
+    // 强制重新渲染账本
+    switchTab('bill', true);
+
+    // 等待页面渲染完成
+    setTimeout(() => {
+        const elementId =
+            `bill-record-${isIncome ? 'income' : 'expense'}-${encodeURIComponent(recordId)}`;
+
+        const target = document.getElementById(elementId);
+
+        if (!target) {
+            restoreExpansionState();
+            showToast('已切换到账本，但暂时无法定位记录');
+            return;
+        }
+
+        // 定位到记录，顶部预留一定空间
+        const targetTop =
+            target.getBoundingClientRect().top + window.scrollY - 110;
+
+        window.scrollTo({
+            top: Math.max(0, targetTop),
+            behavior: 'smooth'
+        });
+
+        // 使用卡片内部高亮，避免外部阴影被裁切
+        target.style.transition = 'background-color 0.3s, box-shadow 0.3s';
+        target.style.backgroundColor = 'rgba(219, 234, 254, 0.95)';
+        target.style.boxShadow = 'inset 0 0 0 2px rgba(96, 165, 250, 0.75)';
+
+        setTimeout(() => {
+            target.style.backgroundColor = '';
+            target.style.boxShadow = '';
+
+            restoreExpansionState();
+        }, 1800);
+
+    }, 250);
+}
+
+
 
 // ==================== 分类与支付方式统计 ====================
 function renderGoalsView() {
@@ -7806,7 +8805,6 @@ closeCenterModal();
 // 🌟 改为直接刷新心愿独立页面
 goalsExpandedId = goalId;
 setTimeout(() => switchTab('goals', true), 150);
-showToast('记录已修改');
 }
 
 // 🌟 删除流水记录
@@ -7831,7 +8829,6 @@ closeCenterModal();
 // 🌟 改为直接刷新心愿独立页面
 goalsExpandedId = goalId;
 setTimeout(() => switchTab('goals', true), 150);
-showToast('已删除记录');
 }
 
 // 🌟 删除整个心愿
@@ -7843,7 +8840,6 @@ async function deleteGoal(goalId) {
 
 appData.goals = appData.goals.filter(g => g.id !== goalId);
 saveData();
-showToast('心愿已删除');
 // 🌟 改为直接刷新心愿独立页面
 goalsExpandedId = null; // 删除后不展开
 setTimeout(() => switchTab('goals', true), 150);
@@ -7888,7 +8884,6 @@ closeCenterModal();
 // 🌟 改为直接刷新心愿独立页面
 goalsExpandedId = goalId;
 setTimeout(() => switchTab('goals', true), 150);
-showToast('修改成功');
 }
 
 // 🌟 新建心愿弹窗
@@ -7928,7 +8923,6 @@ appData.goals.push({
     updatedAt: now
 });
     saveData(); 
-showToast('创建成功');
 closeCenterModal(); 
 // 🌟 改为直接刷新心愿独立页面，并自动展开新卡片
 goalsExpandedId = newId;
@@ -7999,7 +8993,6 @@ saveData();
     
     vibrate(15);
 playSuccessSound();
-showToast('存入成功！');
 
 closeCenterModal();
 // 🌟 改为直接刷新心愿独立页面
@@ -8344,6 +9337,7 @@ function toggleBillDay(dateStr) {
 // ==================== 主引擎：滚轮日期选择器 ====================
 let _wheelYear = 0, _wheelMonth = 0, _wheelDay = 0;
 let _pickerCallback = null; // 唯一的输出通道
+let _pickerMonthOnly = false;
 let _pickerLimits = { maxDate: null, minYear: 0, maxYear: 0 };
 
 function openDatePickerEngine(initialDate, options) {
@@ -8352,17 +9346,34 @@ function openDatePickerEngine(initialDate, options) {
         minYear: options.minYear || new Date().getFullYear() - 10,
         maxYear: options.maxYear || new Date().getFullYear()
     };
+
     _pickerCallback = options.onConfirm;
+    _pickerMonthOnly = options.monthOnly === true;
 
     const safeDate = initialDate || formatDateLocal(new Date());
     const parts = safeDate.split('-');
+
     _wheelYear = parseInt(parts[0]);
     _wheelMonth = parseInt(parts[1]);
-    _wheelDay = parseInt(parts[2]);
+    _wheelDay = parseInt(parts[2] || '1');
+
+    const dayColumn = document.getElementById('wheel-day');
+    const title = document.getElementById('custom-date-picker-title');
+
+    if (dayColumn) {
+        dayColumn.style.display = _pickerMonthOnly ? 'none' : '';
+    }
+
+    if (title) {
+        title.textContent = _pickerMonthOnly ? '选择年月' : '选择日期';
+    }
 
     document.getElementById('custom-date-picker').classList.add('active');
-    // 🌟 新增：向历史栈压入弹窗状态
-    try { history.pushState({ page: currentTab, modal: true }, '', ''); } catch(e) {}
+
+    try {
+        history.pushState({ page: currentTab, modal: true }, '', '');
+    } catch(e) {}
+
     renderWheels();
 }
 
@@ -8372,6 +9383,13 @@ function closeCustomDatePicker(e) {
         if (picker.classList.contains('active')) {
             picker.classList.remove('active');
             _pickerCallback = null;
+            _pickerMonthOnly = false;
+
+const dayColumn = document.getElementById('wheel-day');
+const title = document.getElementById('custom-date-picker-title');
+
+if (dayColumn) dayColumn.style.display = '';
+if (title) title.textContent = '选择日期';
             // 🌟 退出时同步清理历史栈
             if (history.state && history.state.modal) {
                 try { history.replaceState({ page: currentTab }, '', ''); } catch(err) {}
@@ -8382,17 +9400,62 @@ function closeCustomDatePicker(e) {
 
 function renderWheels() {
     const years = [];
-    for (let y = _pickerLimits.maxYear; y >= _pickerLimits.minYear; y--) years.push(y);
-    
-    const months = [1,2,3,4,5,6,7,8,9,10,11,12];
-    const daysInMonth = new Date(_wheelYear, _wheelMonth, 0).getDate();
-    const days = Array.from({length: daysInMonth}, (_, i) => i + 1);
-    
-    if (_wheelDay > daysInMonth) _wheelDay = daysInMonth;
 
-    fillWheel('wheel-year', years, _wheelYear, (val) => { _wheelYear = val; renderWheels(); });
-    fillWheel('wheel-month', months, _wheelMonth, (val) => { _wheelMonth = val; renderWheels(); });
-    fillWheel('wheel-day', days, _wheelDay, (val) => { _wheelDay = val; });
+    for (
+        let y = _pickerLimits.maxYear;
+        y >= _pickerLimits.minYear;
+        y--
+    ) {
+        years.push(y);
+    }
+
+    const months = [1,2,3,4,5,6,7,8,9,10,11,12];
+
+    const daysInMonth = new Date(
+        _wheelYear,
+        _wheelMonth,
+        0
+    ).getDate();
+
+    const days = Array.from(
+        { length: daysInMonth },
+        (_, i) => i + 1
+    );
+
+    if (_wheelDay > daysInMonth) {
+        _wheelDay = daysInMonth;
+    }
+
+    fillWheel(
+        'wheel-year',
+        years,
+        _wheelYear,
+        (val) => {
+            _wheelYear = val;
+            renderWheels();
+        }
+    );
+
+    fillWheel(
+        'wheel-month',
+        months,
+        _wheelMonth,
+        (val) => {
+            _wheelMonth = val;
+            renderWheels();
+        }
+    );
+
+    if (!_pickerMonthOnly) {
+        fillWheel(
+            'wheel-day',
+            days,
+            _wheelDay,
+            (val) => {
+                _wheelDay = val;
+            }
+        );
+    }
 }
 
 function fillWheel(id, items, activeVal, onChange) {
@@ -8428,16 +9491,24 @@ function fillWheel(id, items, activeVal, onChange) {
 
 function confirmCustomDatePicker() {
     const pad = (n) => String(n).padStart(2, '0');
-    const dateStr = `${_wheelYear}-${pad(_wheelMonth)}-${pad(_wheelDay)}`;
-    
-    if (_pickerLimits.maxDate && dateStr > _pickerLimits.maxDate) {
+
+    const dateStr = _pickerMonthOnly
+        ? `${_wheelYear}-${pad(_wheelMonth)}`
+        : `${_wheelYear}-${pad(_wheelMonth)}-${pad(_wheelDay)}`;
+
+    if (
+        !_pickerMonthOnly &&
+        _pickerLimits.maxDate &&
+        dateStr > _pickerLimits.maxDate
+    ) {
         showToast('不能选择未来日期');
         return;
     }
-    
+
     const cb = _pickerCallback;
+
     closeCustomDatePicker();
-    
+
     if (typeof cb === 'function') {
         cb(dateStr);
     }
@@ -8763,7 +9834,6 @@ function saveBillRecord() {
     }
 
     saveData();
-    showToast('保存成功');
     closeCenterModal();
     switchTab('bill', true);
 }
@@ -8846,7 +9916,6 @@ async function deleteBillRecord(id, isIncome) {
     saveData();
     closeCenterModal();
     switchTab('bill', true);
-    showToast('已删除');
 }
 
 // ==================== 设置页 ====================
@@ -11464,8 +12533,6 @@ const { owner, peer, roomState } = sendContext;
 
         saveChatRoomCache(owner, peer, roomState);
 
-        showToast('图片发送成功');
-
     } catch (e) {
         console.error('聊天图片发送失败:', e);
 
@@ -11691,8 +12758,6 @@ const { owner, peer, roomState } = sendContext;
         roomState.remarkPending = false;
 
         saveChatRoomCache(owner, peer, roomState);
-
-        showToast('消息发送成功');
 
     } catch (e) {
         console.error('聊天消息发送失败:', e);
@@ -12509,12 +13574,11 @@ function showContact() {
 
 function copyContactEmail() {
     navigator.clipboard.writeText('781199149@qq.com')
-        .then(() => showToast('邮箱已复制'))
         .catch(() => showToast('复制失败'));
 }
 
 function showFeedback() {
-    showToast('问题反馈功能开发中');
+    showToast('功能开发中');
 }
 
 
@@ -13229,6 +14293,39 @@ const mergedExpenses = mergeArrayById(
         }
     }
 
+    // 预算设置：使用上次同步快照判断哪一端发生了修改。
+    // null 代表主动清除预算，不能当作字段缺失。
+    const localBudget = localData.settings?.billBudget ?? null;
+    const remoteBudget = remoteData.settings?.billBudget ?? null;
+
+    let previousBudget = null;
+
+    try {
+        const previousData = JSON.parse(lastSyncData || '{}');
+        previousBudget = previousData.settings?.billBudget ?? null;
+    } catch (e) {}
+
+    const budgetToString = (value) => JSON.stringify(value ?? null);
+
+    const localBudgetChanged =
+        budgetToString(localBudget) !== budgetToString(previousBudget);
+
+    const remoteBudgetChanged =
+        budgetToString(remoteBudget) !== budgetToString(previousBudget);
+
+    let mergedBillBudget = localBudget;
+
+    if (localBudgetChanged && !remoteBudgetChanged) {
+        mergedBillBudget = localBudget;
+    } else if (remoteBudgetChanged && !localBudgetChanged) {
+        mergedBillBudget = remoteBudget;
+    } else if (!localBudgetChanged && !remoteBudgetChanged) {
+        mergedBillBudget = localBudget;
+    } else {
+        // 两端同时修改时，以本机当前设置为准。
+        mergedBillBudget = localBudget;
+    }
+
     const merged = {
         tasks: mergedTasks,
         incomes: mergedIncomes,
@@ -13271,12 +14368,13 @@ const mergedExpenses = mergeArrayById(
         },
 
         settings: {
-            ...localData.settings,
-            shareModules: bestShareModules,
-            menstrualDisplaySource: mergedMenstrualDisplaySource,
-            lastSyncTime: Date.now(),
-            lastSyncType: 'merge'
-        }
+    ...localData.settings,
+    shareModules: bestShareModules,
+    menstrualDisplaySource: mergedMenstrualDisplaySource,
+    billBudget: mergedBillBudget,
+    lastSyncTime: Date.now(),
+    lastSyncType: 'merge'
+}
     };
 
     return { merged };
@@ -13655,6 +14753,7 @@ async function smartSync(showResult = true, isAuto = false, allowDuringAccountSw
     let syncSuccess = false;
 let syncResultText = '同步完成';
 let syncLocalBusinessSnapshot = null;
+let shouldSaveSyncBaseline = false;
 
 setSyncIndicator('syncing', '同步中，请勿退出');
 
@@ -13789,10 +14888,11 @@ if (
             };
 
             result.settings = {
-                shareModules: data.settings?.shareModules,
-                menstrualDisplaySource:
-                    data.settings?.menstrualDisplaySource || 'auto'
-            };
+    shareModules: data.settings?.shareModules,
+    menstrualDisplaySource:
+        data.settings?.menstrualDisplaySource || 'auto',
+    billBudget: data.settings?.billBudget ?? null
+};
 
             result.shareModulesUpdatedAt =
                 data.shareModulesUpdatedAt || 0;
@@ -13911,19 +15011,23 @@ mergedData.syncMeta.revision = currentRevision;
 
             // 上传数据不包含本地共享缓存及 Gitee 私密配置。
             const uploadData = {
-                ...mergedData,
-                settings: {
-                    shareModules:
-                        mergedData.shareModules ||
-                        appData.settings.shareModules,
+    ...mergedData,
+    settings: {
+        shareModules:
+            mergedData.shareModules ||
+            appData.settings.shareModules,
 
-                    menstrualDisplaySource:
-                        mergedData.settings?.menstrualDisplaySource ||
-                        'auto'
-                },
-                shareModulesUpdatedAt:
-                    mergedData.shareModulesUpdatedAt || 0
-            };
+        menstrualDisplaySource:
+            mergedData.settings?.menstrualDisplaySource ||
+            'auto',
+
+        // null 也必须上传，用于同步清除预算
+        billBudget:
+            mergedData.settings?.billBudget ?? null
+    },
+    shareModulesUpdatedAt:
+        mergedData.shareModulesUpdatedAt || 0
+};
 
             delete uploadData.menstrualRemote;
             delete uploadData.goalsRemote;
@@ -14036,19 +15140,43 @@ if (!_pendingSync && !localChangedDuringSync) {
     // 避免把远端合并数据误判为新修改。
     syncLocalBusinessSnapshot = getSyncBusinessSnapshot(appData);
 
-    lastSyncData = JSON.stringify(appData);
-    saveLastSyncData();
+    // 暂时只记录需要更新基准。
+    // 等本地业务数据保存成功后，再正式保存同步基准。
+    shouldSaveSyncBaseline = true;
 }
 
         appData.settings.lastSyncTime = Date.now();
-        appData.settings.lastSyncType = 'merge';
-        appData.settings.cloudConfigValid = true;
+appData.settings.lastSyncType = 'merge';
+appData.settings.cloudConfigValid = true;
 
-        _syncConfigEditing = false;
-        _lastSyncSuccess = true;
-        syncSuccess = true;
+// 第一步：先确认合并后的本地业务数据保存成功。
+if (!saveData(true)) {
+    throw new Error(
+        '云端同步已完成，但本地数据保存失败，请检查设备存储空间后重试'
+    );
+}
 
-        saveData(true);
+// 第二步：本地业务数据保存成功后，再更新同步基准。
+if (shouldSaveSyncBaseline) {
+    const previousLastSyncData = lastSyncData;
+
+    lastSyncData = JSON.stringify(appData);
+
+    if (!saveLastSyncData()) {
+        // 保存失败时恢复内存中的旧基准，
+        // 避免程序误以为新基准已经持久化。
+        lastSyncData = previousLastSyncData;
+
+        throw new Error(
+            '云端同步已完成，但本地同步基准保存失败，请重新同步'
+        );
+    }
+}
+
+// 两项本地保存都通过后，才正式标记同步成功。
+_syncConfigEditing = false;
+_lastSyncSuccess = true;
+syncSuccess = true;
 
         if (syncMenstrualFrom) {
             await fetchRemoteMenstrual(false);
@@ -14083,7 +15211,7 @@ if (!_pendingSync && !localChangedDuringSync) {
         syncSuccess = false;
 
         if (showResult) {
-            showToast(`❌ 同步失败: ${e.message}`);
+            showToast(`同步失败: ${e.message}`);
 
             const syncCard = document.getElementById('sync-card');
 
@@ -14364,8 +15492,10 @@ async function safeSwitchAccount(newToken, newRepo, newFilename) {
     // 开启全屏遮罩，防止切号过程中继续操作
     showAccountSwitchOverlay();
 
-    // 只读检查图片队列
+    // 等待切号前已经开始的图片任务完成入队，再检查持久化队列。
     try {
+        await AssetEngine.waitForEnqueueOperations();
+
         if (await AssetEngine.hasPendingOperations()) {
             throw new Error('当前还有图片资源任务未完成，请等待任务完成后重试');
         }
@@ -14564,10 +15694,15 @@ async function safeSwitchAccount(newToken, newRepo, newFilename) {
         try {
             appData = newData;
 
-            saveData(true);
+            if (!saveData(true)) {
+                throw new Error('新账号数据无法保存到本地');
+            }
 
             lastSyncData = JSON.stringify(appData);
-            saveLastSyncData();
+
+            if (!saveLastSyncData()) {
+                throw new Error('新账号同步基准无法保存到本地');
+            }
 
         } catch (commitError) {
             // 本地提交失败，恢复旧账号状态
@@ -14648,7 +15783,6 @@ function toggleAutoSync() {
     appData.settings.autoSync = !appData.settings.autoSync;
     saveData();
     switchTab('home');
-    showToast(appData.settings.autoSync ? '自动同步已开启' : '自动同步已关闭');
 }
 
 
@@ -14750,6 +15884,20 @@ let dbOpening = null;
 let _isProcessingAssets = false;
 let _processingPromise = null;
 
+// 正在写入 IndexedDB 的资源任务数量；切号时等待它们全部完成。
+let _assetEnqueueInFlight = 0;
+let _assetEnqueueWaiters = [];
+
+function waitForEnqueueOperations() {
+    if (_assetEnqueueInFlight === 0) {
+        return Promise.resolve();
+    }
+
+    return new Promise(resolve => {
+        _assetEnqueueWaiters.push(resolve);
+    });
+}
+
 
 // 1. 初始化 IndexedDB
 // 数据库升级到 V2，只新增 pendingOps，不动原 images 仓库
@@ -14800,7 +15948,7 @@ function initDB() {
     console.warn('图片数据库升级被其他页面占用，请关闭其他 Life Manager 页面');
 
     if (typeof showToast === 'function') {
-        showToast('图片数据库正在升级，请关闭其他 Life Manager 页面后刷新本页面');
+        showToast('图片数据库正在升级，请刷新本页面');
     }
 };
     });
@@ -15238,43 +16386,65 @@ function getCloudPath(imgId, folderName = getCurrentAssetScope().folderName) {
 
 // 添加待处理任务
 
+
 async function enqueueAssetOperation(task) {
     if (_accountSwitching) {
         throw new Error('账号正在切换，暂不能新增图片资源任务');
     }
 
-    const database = await initDB();
+    // 在第一次 await 前登记，确保切号流程能等到这次入队结束。
+    _assetEnqueueInFlight++;
 
+    try {
+        const database = await initDB();
 
-    return new Promise((resolve, reject) => {
-        const tx = database.transaction(QUEUE_STORE_NAME, 'readwrite');
-        const store = tx.objectStore(QUEUE_STORE_NAME);
+        // 已经开始的入队允许完成；
+        // 切号流程会等待它并随后检查队列。
+        return await new Promise((resolve, reject) => {
+            const tx = database.transaction(
+                QUEUE_STORE_NAME,
+                'readwrite'
+            );
 
-        const req = store.add({
-            ...task,
-            createdAt: task.createdAt || Date.now(),
-            attempts: Number(task.attempts) || 0
+            const store = tx.objectStore(QUEUE_STORE_NAME);
+
+            const req = store.add({
+                ...task,
+                createdAt: task.createdAt || Date.now(),
+                attempts: Number(task.attempts) || 0
+            });
+
+            let seq = null;
+
+            req.onsuccess = () => {
+                seq = req.result;
+            };
+
+            tx.oncomplete = () => {
+                resolve(seq);
+            };
+
+            tx.onerror = () => {
+                reject(tx.error || new Error('资源任务保存失败'));
+            };
+
+            tx.onabort = () => {
+                reject(tx.error || new Error('资源任务保存事务中断'));
+            };
         });
 
-        let seq = null;
+    } finally {
+        _assetEnqueueInFlight--;
 
-        req.onsuccess = () => {
-            seq = req.result;
-        };
+        // 所有正在入队的任务完成后，唤醒等待切号的流程。
+        if (_assetEnqueueInFlight === 0) {
+            const waiters = _assetEnqueueWaiters.splice(0);
 
-        tx.oncomplete = () => {
-            resolve(seq);
-        };
-
-        tx.onerror = () => {
-            reject(tx.error || new Error('资源任务保存失败'));
-        };
-
-        tx.onabort = () => {
-            reject(tx.error || new Error('资源任务保存事务中断'));
-        };
-    });
+            waiters.forEach(resolve => resolve());
+        }
+    }
 }
+
 
 
 // 读取全部待处理任务
@@ -15792,6 +16962,7 @@ return {
     hydrateImages,
     processAssetQueue,
     hasPendingOperations,
+    waitForEnqueueOperations,
     prepareMedia
 };
 })();
@@ -16745,7 +17916,6 @@ function saveInstallment(editId) {
     saveData();
     closeModal();
     switchTab('installments', true);
-    showToast('保存成功');
 }
 
 function showPrepayInstallmentModal(id) {
@@ -16846,7 +18016,6 @@ async function markInstallmentPrepaid(id) {
     saveData();
     closeModal();
     switchTab('installments', true);
-    showToast('分期已结清');
 }
 
 
@@ -16859,7 +18028,6 @@ async function deleteInstallment(id) {
 appData.installments = appData.installments.filter(x => x.id !== id);
 saveData();
     switchTab('installments', true);
-    showToast('已删除');
 }
 
 // ==================== 导出菜单 ====================
@@ -16937,7 +18105,7 @@ else if (module === 'countdowns') exportData = { countdowns: appData.countdowns 
         showToast('已导出'); closeModal();
     } else {
         navigator.clipboard.writeText(jsonStr).then(() => {
-            showToast('已复制到剪贴板'); closeModal();
+             closeModal();
         }).catch(() => showToast('复制失败，请尝试下载'));
     }
 }
@@ -16950,7 +18118,7 @@ function exportSyncConfig() {
         syncMenstrualFrom: appData.settings.syncMenstrualFrom || '' // 🌟 新增：共享数据来源
     };
     const jsonStr = JSON.stringify(config, null, 2);
-    navigator.clipboard.writeText(jsonStr).then(() => { showToast('云同步配置已复制到剪贴板'); closeModal(); }).catch(() => showToast('复制失败，请尝试下载'));
+    navigator.clipboard.writeText(jsonStr).then(() => { closeModal(); }).catch(() => showToast('复制失败，请尝试下载'));
 }
 
 // ==================== 导入功能 ====================
@@ -17815,7 +18983,6 @@ if (isEdit && oldBgImageId && oldBgImageId !== window._tempCdBgImageId) {
     saveData();
     closeModal();
     switchTab('countdowns', true);
-    showToast('保存成功');
 }
 
 // 🌟 删除倒数日
@@ -17836,7 +19003,6 @@ appData.countdowns = appData.countdowns.filter(x => x.id !== id);
 saveData();
     closeModal();
     switchTab('countdowns', true);
-    showToast('已删除');
 }
 
 // 新增：记录各页面的滚动位置
@@ -17895,7 +19061,18 @@ function switchTab(tab, forceRender = false) {
     
     // 离开页面时，记住当前的滚动高度
     if (previousTab && previousTab !== tab) {
-        _scrollPositions[previousTab] = window.scrollY;
+
+        // 离开账本前往其他主模块时，重置账本滚动位置
+        // 返回分期和心愿子页面时，仍保留原来的位置
+        if (
+            previousTab === 'bill' &&
+            tab !== 'installments' &&
+            tab !== 'goals'
+        ) {
+            _scrollPositions.bill = 0;
+        } else {
+            _scrollPositions[previousTab] = window.scrollY;
+        }
     }
     
     currentTab = tab;
@@ -17940,19 +19117,33 @@ if (previousTab === 'diary_edit' && tab !== 'diary_edit') {
     const content = document.getElementById('content');
 const data = views[tab];
     if (tab === 'bill') {
-    // 月份切换时，保留 changeBillMonth() 已经计算好的周数
-    if (billMonthNavigationInProgress) {
-        billMonthNavigationInProgress = false;
-    } else {
-        // 其他正常进入记账页面的情况，仍然智能定位到当前周
-        const today = new Date();
-        if (currentMonth.getFullYear() === today.getFullYear() && currentMonth.getMonth() === today.getMonth()) {
-            currentBillWeek = Math.min(5, Math.ceil(today.getDate() / 7));
-        } else {
-            currentBillWeek = 1;
+
+        // 搜索跳转时保留搜索指定的周数
+        if (billSearchNavigationInProgress) {
+            billSearchNavigationInProgress = false;
         }
-    }
+
+        // 月份切换时，保留 changeBillMonth() 已经计算好的周数
+        else if (billMonthNavigationInProgress) {
+            billMonthNavigationInProgress = false;
+        }
+
+        else {
+    // 普通进入账本时，恢复到今天所在的月份和周数
+    const today = new Date();
+
+    currentMonth = new Date(
+        today.getFullYear(),
+        today.getMonth(),
+        1
+    );
+
+    currentBillWeek = Math.min(
+        5,
+        Math.ceil(today.getDate() / 7)
+    );
 }
+    }
 
     // 判断是否重绘
     let pageDiv = document.getElementById('page-wrapper-' + tab);
@@ -18218,32 +19409,109 @@ if (currentTab === 'diary_edit') {
 }); // <-- 这个闭合括号必须要有
 
 // L0 层防御：向系统申请持久化存储（防止 iOS 7天不活跃清理）
+
 async function requestPersistentStorage() {
-    if (navigator.storage && navigator.storage.persist) {
-        const isPersisted = await navigator.storage.persisted();
-        if (!isPersisted) {
-            const granted = await navigator.storage.persist();
-            console.log('持久化存储申请:', granted ? '已授予' : '未授予');
+    try {
+        const storage = navigator.storage;
+
+        if (!storage || typeof storage.persist !== 'function') {
+            return false;
         }
+
+        const isPersisted =
+            typeof storage.persisted === 'function'
+                ? await storage.persisted()
+                : false;
+
+        if (isPersisted) {
+            return true;
+        }
+
+        const granted = await storage.persist();
+
+        console.log(
+            '持久化存储申请:',
+            granted ? '已授予' : '未授予'
+        );
+
+        return granted;
+
+    } catch (e) {
+        console.warn(
+            '持久化存储申请失败，不影响 App 正常启动:',
+            e
+        );
+
+        return false;
     }
 }
-requestPersistentStorage();
 
-// 🌟 应用初始化：加载数据并渲染首页
-loadData();
-switchTab('home');
-
-// 恢复 IndexedDB 中尚未完成的图片任务
-AssetEngine.processAssetQueue().catch(e => {
-    console.warn('启动时恢复图片资源队列失败:', e);
+requestPersistentStorage().catch(e => {
+    console.warn('持久化存储申请异常:', e);
 });
 
-// 网络恢复时继续处理未完成的图片任务
-window.addEventListener('online', () => {
+
+
+// 🌟 应用初始化：如果本地数据加载/迁移失败，不允许继续使用默认空数据覆盖原数据。
+const dataLoadedSuccessfully = loadData();
+
+if (dataLoadedSuccessfully) {
+    switchTab('home');
+
+    // 恢复 IndexedDB 中尚未完成的图片任务
     AssetEngine.processAssetQueue().catch(e => {
-        console.warn('网络恢复后处理图片队列失败:', e);
+        console.warn('启动时恢复图片资源队列失败:', e);
     });
-});
+
+    // 网络恢复时继续处理未完成的图片任务
+    window.addEventListener('online', () => {
+        AssetEngine.processAssetQueue().catch(e => {
+            console.warn('网络恢复后处理图片队列失败:', e);
+        });
+    });
+
+    // 启动聊天新消息检查
+    startChatUnreadMonitor();
+
+    // 页面进入后台时暂停检查，返回前台时按需补查
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+            pauseChatUnreadMonitor();
+        } else {
+            startChatUnreadMonitor();
+        }
+    });
+
+} else {
+    // 全屏阻断操作，防止半成品默认数据被保存或同步覆盖原始数据。
+    const bootError = document.createElement('div');
+
+    bootError.className =
+        'fixed inset-0 z-[99999] bg-white flex items-center justify-center p-6';
+
+    bootError.innerHTML = `
+        <div class="max-w-sm text-center">
+            <div class="text-lg font-bold text-gray-800 mb-3">
+                本地数据读取失败
+            </div>
+
+            <p class="text-sm text-gray-600 leading-6 mb-5">
+                为保护你的原始数据，App 已暂停启动和保存。
+                请勿清除浏览器数据，尝试刷新页面；
+                如果问题持续，请先备份本地数据再处理。
+            </p>
+
+            <button
+                onclick="location.reload()"
+                class="px-5 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold"
+            >
+                重新加载
+            </button>
+        </div>
+    `;
+
+    document.body.appendChild(bootError);
+}
 
 // 建立应用根历史入口，避免首次按返回键直接退出
 try {
@@ -18251,17 +19519,6 @@ try {
     history.pushState({ page: 'home', appRoot: true }, '', '');
 } catch (e) {}
 
-// 启动聊天新消息检查
-startChatUnreadMonitor();
-
-// 页面进入后台时暂停检查，返回前台时按需补查
-document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
-        pauseChatUnreadMonitor();
-    } else {
-        startChatUnreadMonitor();
-    }
-});
 
 // 键盘弹出处理
 let _keyboardHideTimer = null;
@@ -18623,9 +19880,9 @@ async function showVersionLog() {
     } catch(e) {
         console.error('日志加载异常:', e);
         if (e.message === '文件不存在' || e.name === 'SyntaxError') {
-            showToast('❌ JSON格式错误或文件不存在');
+            showToast('JSON格式错误或文件不存在');
         } else {
-            showToast('❌ 网络异常，获取日志失败');
+            showToast('网络异常，获取日志失败');
         }
     }
 }
