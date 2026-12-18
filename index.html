@@ -68,7 +68,6 @@
         .input-field:focus { background: white; border-color: #3B82F6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12); }
         .btn-primary { background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%); color: white; box-shadow: 0 3px 12px rgba(59, 130, 246, 0.25); border: none; cursor: pointer; }
         .btn-primary:active { transform: scale(0.97); box-shadow: 0 2px 6px rgba(59, 130, 246, 0.2); }
-        .btn-secondary { background: rgba(243, 244, 246, 0.9); color: #4B5563; }
         .fab-btn { position: fixed; right: 20px; bottom: calc(90px + env(safe-area-inset-bottom, 0px)); width: 52px; height: 52px; background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%); color: white; border-radius: 50%; box-shadow: 0 4px 16px rgba(59, 130, 246, 0.4); display: flex; align-items: center; justify-content: center; transition: all 0.2s ease; z-index: 50; cursor: pointer; border: none; }
         .fab-btn:active { transform: scale(0.92); box-shadow: 0 2px 10px rgba(59, 130, 246, 0.3); }
 .toast { 
@@ -261,9 +260,6 @@
 .habit-subtitle { font-size: 11px; margin-top: 3px; display: flex; align-items: center; gap: 4px; color: #64748b; }
 .habit-subtitle .truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* 隐藏底部进度条，因为改成了圆环 */
-.progress-bar-bg { display: none; }
-
 /* 轻盈的圆环打勾按钮 */
 .check-btn { width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; transition: all 0.2s ease; flex-shrink: 0; cursor: pointer; border: none; }
 .check-btn:active { transform: scale(0.9); }
@@ -292,15 +288,12 @@
 .menstrual-calendar-day.luteal { color: #D97706; background: #F9FAFB; } /* 黄体期-琥珀黄 */
 .ovulation-icon { font-size: 10px; line-height: 1; margin-top: -2px; }
            .menstrual-calendar-day .love-icon { position: absolute; bottom: 2px; right: 4px; font-size: 12px; line-height: 1; }
-        .predict-card { padding: 12px 16px; border-radius: 14px; }
-        .predict-card .main-text { font-size: 15px; font-weight: 600; }
-        .predict-card .sub-text { font-size: 11px; color: #9CA3AF; }
-        .predict-card .badge { font-size: 12px; font-weight: 600; padding: 2px 12px; border-radius: 30px; background: #DBEAFE; color: #2563EB; }
+   
 /* 彻底隐藏滚动条（兼容 iOS, Android, 微信等 WebView） */
 ::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; background: transparent !important; }
 * { scrollbar-width: none !important; -ms-overflow-style: none !important; }
 html, body { scrollbar-width: none !important; -ms-overflow-style: none !important; overflow-x: hidden; }
-        body, .glass-card, .nav-btn, .btn-primary, .fab-btn, .setting-item, .note-card, .record-item { -webkit-touch-callout: none; user-select: none; }
+        body, .glass-card, .nav-btn, .btn-primary, .fab-btn, .setting-item, .note-card { -webkit-touch-callout: none; user-select: none; }
         input, textarea { -webkit-touch-callout: default; user-select: text; }
 
 body.keyboard-open .nav-container,
@@ -344,24 +337,11 @@ body.keyboard-open .fab-btn {
 .center-modal-overlay.active .center-modal-content { 
     transform: scale(1) translateY(0); 
 }
-/* 极限缩小的图标分类网格（5列，更紧凑） */
-.category-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 8px; }
-.category-item {
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    padding: 6px 0; background: #F9FAFB; border-radius: 8px;
-    font-size: 10px; font-weight: 600; color: #6B7280;
-    border: 1px solid transparent; transition: all 0.2s ease; cursor: pointer;
-}
-.category-item.active {
-    background: #EFF6FF; border-color: #3B82F6; color: #2563EB;
-}
-.category-item .icon { font-size: 16px; margin-bottom: 2px; }
 
 /* ==================== 日期滚轮专属样式 ==================== */
 .wheel-container { position: relative; height: 180px; display: flex; overflow: hidden; margin-bottom: 20px; }
 .wheel-col { flex: 1; overflow-y: scroll; scroll-snap-type: y mandatory; scrollbar-width: none; -ms-overflow-style: none; position: relative; text-align: center; }
 .wheel-col::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
-html, body { scrollbar-width: none !important; -ms-overflow-style: none !important; }
 .wheel-padding { height: 72px; } /* (180 - 36) / 2 = 72，用于让首尾能对齐中间 */
 .wheel-item { height: 36px; line-height: 36px; scroll-snap-align: center; color: #9CA3AF; font-size: 14px; transition: all 0.2s ease; opacity: 0.5; }
 .wheel-item.active { color: #1F2937; font-weight: 700; font-size: 16px; opacity: 1; transform: scale(1.05); }
@@ -1605,11 +1585,6 @@ function normalizeFilename(name) {
 }
 
 
-// 🌟 L2 引擎：判断我是否允许对方看经期
-function canIShareMenstrual() {
-    return appData.settings.shareModules?.menstrual !== false;
-}
-
 // 🌟 L2 引擎：判断对方是否允许我看经期（基于拉取到的对方数据）
 function canISeePartnerMenstrual(remoteData) {
     if (!remoteData) return true;
@@ -2784,48 +2759,7 @@ function hideCustomConfirm() {
         }
     }
 }
-        // 新增：多选项弹窗，返回 Promise<string|null>
-function showChoiceConfirm(title, message, options) {
-    return new Promise((resolve) => {
-        const html = `
-            <div class="flex flex-col">
-                <h3 class="text-[15px] font-bold text-gray-800 text-center mb-2">${title}</h3>
-                <p class="text-[13px] text-gray-600 text-center mb-5 whitespace-pre-line">${message}</p>
-                <div class="flex flex-col gap-2">
-                    ${options.map((opt, idx) => `
-                        <button id="choice-btn-${idx}" class="w-full py-2.5 rounded-xl font-medium text-sm ${opt.primary ? 'btn-primary' : (opt.danger ? 'bg-red-50 text-red-500' : 'bg-gray-100 text-gray-600')}">
-                            ${opt.label}
-                        </button>
-                    `).join('')}
-                </div>
-            </div>
-        `;
-        openCenterModal(html);
         
-        setTimeout(() => {
-            options.forEach((opt, idx) => {
-                const btn = document.getElementById(`choice-btn-${idx}`);
-                if (btn) {
-                    btn.onclick = () => {
-                        closeCenterModal();
-                        resolve(opt.value);
-                    };
-                }
-            });
-        }, 50);
-        
-        // 处理点击遮罩取消
-        const overlay = document.getElementById('center-modal-overlay');
-        const originalOnclick = overlay.onclick;
-        overlay.onclick = (e) => {
-            if (e.target === overlay) {
-                closeCenterModal();
-                overlay.onclick = originalOnclick; // 恢复
-                resolve(null);
-            }
-        };
-    });
-}
 
         function openSettings() { try { history.pushState({ from: 'home' }, '', ''); } catch(e) {} switchTab('me'); }
         function goBackFromSettings() { switchTab('home'); try { if (history.state && history.state.from === 'home') history.back(); } catch(e) {} }
@@ -2905,9 +2839,6 @@ const totalTasks = appData.tasks.length;
 const habitStatsMap = new Map(
     appData.tasks.map(task => [task, getHabitStats(task, today)])
 );
-
-const completedTasks = [...habitStatsMap.values()]
-    .filter(stats => stats.isCompleted).length;
 
 const rawPendingTasks = appData.tasks.filter(
     task => !habitStatsMap.get(task).isCompleted
@@ -4073,7 +4004,6 @@ async function deleteTask(taskId) {
     const confirmed = await showCustomConfirm('确定要删除此习惯吗？所有打卡记录也将被删除。');
     if (!confirmed) return;
     const task = appData.tasks.find(t => t.id === taskId);
-const taskName = task ? task.name : '';
 
 if (task) {
     // 删除父任务后，父级 tombstone 会屏蔽整个任务及其旧打卡记录。
@@ -4118,7 +4048,6 @@ async function confirmEditTaskName(taskId) {
     if (!newName) { showToast('名称不能为空'); return; }
     const task = appData.tasks.find(t => t.id === taskId);
     if (task) {
-        const oldName = task.name;
         task.name = newName;
         task.updatedAt = Date.now();
         saveData(); 
@@ -7160,19 +7089,7 @@ function selectFromMore(el) {
     showAddBillModal(true);
 }
 
-function updateBillDate(val) {
-    if (!billDraft) return;
-    const today = formatDateLocal(new Date());
-    if (val > today) {
-        showToast('不能选择未来日期');
-        const input = document.getElementById('bill-date-input');
-        if (input) input.value = billDraft.date;
-        return;
-    }
-    billDraft.date = val;
-    const display = document.getElementById('date-display-text');
-    if (display) display.textContent = val.replace(/-/g, '/');
-}
+
 // 账单页筛选状态（不属于弹窗草稿）
 let billFilter = { category: null, payMethod: null, recordType: null };
 let currentBillWeek = 1;
@@ -7831,7 +7748,7 @@ function saveBillBudget() {
 
     appData.settings.billBudget = newBudget;
 
-    if (!saveData(true)) {
+    if (!saveData()) {
         if (previousBudget === undefined) {
             delete appData.settings.billBudget;
         } else {
@@ -7869,7 +7786,7 @@ async function clearBillBudget() {
 
     delete appData.settings.billBudget;
 
-    if (!saveData(true)) {
+    if (!saveData()) {
         if (previousBudget !== undefined) {
             appData.settings.billBudget = previousBudget;
         }
@@ -8183,11 +8100,11 @@ if (billDayAutoExpandNextRender) {
 
     <!-- 剩余预算 -->
     <div class="flex items-center justify-between mb-0.5">
-        <span class="text-[11px] text-gray-400">
-            剩余预算 ·${billBudgetSummary.mode === 'range' ? '区间' : '本月'}
-        </span>
+        <span class="text-[11px] font-medium text-white/75">
+    剩余预算 ·${billBudgetSummary.mode === 'range' ? '区间' : '本月'}
+</span>
 
-        <span class="text-[12px] font-medium text-white/80" style="font-variant-numeric: tabular-nums;">
+        <span class="text-[11px] font-medium text-white/80" style="font-variant-numeric: tabular-nums;">
             ${
                 billBudgetSummary.configured
                     ? `¥${billBudgetSummary.remaining < 0 ? '-' : ''}${toPlainNumber(Math.abs(billBudgetSummary.remaining)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`
@@ -8198,9 +8115,9 @@ if (billDayAutoExpandNextRender) {
 
     <!-- 累计结余 -->
     <div class="flex items-center justify-between">
-        <span class="text-[11px] text-gray-400">累计结余</span>
+        <span class="text-[11px] font-medium text-white/75">累计结余</span>
 
-        <span class="text-[12px] font-medium text-white/80" style="font-variant-numeric: tabular-nums;">
+        <span class="text-[11px] font-medium text-white/80" style="font-variant-numeric: tabular-nums;">
             ¥${cumulativeBalance < 0 ? '-' : ''}${toPlainNumber(Math.abs(cumulativeBalance)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
         </span>
     </div>
@@ -8216,21 +8133,21 @@ if (billDayAutoExpandNextRender) {
     <div class="grid grid-cols-3 gap-1.5">
 
         <div onclick="showStatsModal('category')" class="bg-[#F8FAFC] rounded-xl py-2 text-center cursor-pointer active:scale-95 transition-all border border-[#E2E8F0]">
-            <span class="text-[11px] font-semibold text-slate-600 flex items-center justify-center gap-1">
-                <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i> 数据统计
-            </span>
+            <span class="text-[11px] font-semibold text-blue-600 flex items-center justify-center gap-1">
+    <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i> 数据统计
+</span>
         </div>
 
         <div onclick="switchTab('goals')" class="bg-[#F8FAFC] rounded-xl py-2 text-center cursor-pointer active:scale-95 transition-all border border-[#E2E8F0]">
-            <span class="text-[11px] font-semibold text-slate-600 flex items-center justify-center gap-1">
-                <i data-lucide="target" class="w-3.5 h-3.5"></i> 心愿储蓄
-            </span>
+            <span class="text-[11px] font-semibold text-purple-600 flex items-center justify-center gap-1">
+    <i data-lucide="target" class="w-3.5 h-3.5"></i> 心愿储蓄
+</span>
         </div>
 
         <div onclick="switchTab('installments')" class="bg-[#F8FAFC] rounded-xl py-2 text-center cursor-pointer active:scale-95 transition-all border border-[#E2E8F0]">
-            <span class="text-[11px] font-semibold text-slate-600 flex items-center justify-center gap-1">
-                <i data-lucide="credit-card" class="w-3.5 h-3.5"></i> 分期还款
-            </span>
+            <span class="text-[11px] font-semibold text-orange-600 flex items-center justify-center gap-1">
+    <i data-lucide="credit-card" class="w-3.5 h-3.5"></i> 分期还款
+</span>
         </div>
 
     </div>
@@ -9253,7 +9170,16 @@ function changeBillMonth(delta) {
 
     currentMonth = targetMonth;
 
-    // 找出该月最早一笔收入或支出的日期
+    // 判断目标月份是否为当前实际月份
+const isCurrentActualMonth =
+    targetMonth.getFullYear() === now.getFullYear() &&
+    targetMonth.getMonth() === now.getMonth();
+
+if (isCurrentActualMonth) {
+    // 返回当前月份时，优先定位到今天所在周
+    currentBillWeek = Math.ceil(now.getDate() / 7);
+} else {
+    // 其他月份仍然定位到最早一笔记录所在周
     const targetMonthStr = `${targetMonth.getFullYear()}-${String(targetMonth.getMonth() + 1).padStart(2, '0')}`;
 
     const firstRecordDate = [
@@ -9265,7 +9191,6 @@ function changeBillMonth(delta) {
             .map(e => e.date)
     ].sort()[0];
 
-    // 自动跳转到该月最早有记录的那一周
     if (firstRecordDate) {
         const day = parseInt(firstRecordDate.split('-')[2], 10);
         currentBillWeek = Math.ceil(day / 7);
@@ -9273,6 +9198,7 @@ function changeBillMonth(delta) {
         // 当月没有记录时，默认显示第一周
         currentBillWeek = 1;
     }
+}
 
     // 通知下一次渲染自动展开最顶部的日期
 billDayAutoExpandNextRender = true;
@@ -14457,6 +14383,17 @@ function getSyncBusinessSnapshot(data) {
     return JSON.stringify(result);
 }
 
+// 同步业务记录数组字段：校验和云端数据规范化共用
+const SYNC_RECORD_ARRAY_FIELDS = [
+    'tasks',
+    'incomes',
+    'expenses',
+    'notes',
+    'goals',
+    'installments',
+    'countdowns'
+];
+
 // 统一校验本地及云端同步数据
 function validateSyncData(data, source = '云端', requireV2 = false) {
     const fail = message => {
@@ -14563,21 +14500,11 @@ function validateSyncData(data, source = '云端', requireV2 = false) {
         });
     };
 
-    const arrayFields = [
-        'tasks',
-        'incomes',
-        'expenses',
-        'notes',
-        'goals',
-        'installments',
-        'countdowns'
-    ];
-
-    arrayFields.forEach(key => {
-        if (data[key] !== undefined) {
-            validateRecordArray(data[key], key);
-        }
-    });
+    SYNC_RECORD_ARRAY_FIELDS.forEach(key => {
+    if (data[key] !== undefined) {
+        validateRecordArray(data[key], key);
+    }
+});
 
     // 任务和心愿主体必须具备有效 ID
     ['tasks', 'goals'].forEach(key => {
@@ -14808,15 +14735,7 @@ syncLocalData.syncMeta.revision =
                 ...data
             };
 
-            [
-    'tasks',
-    'incomes',
-    'expenses',
-    'notes',
-    'goals',
-    'installments',
-    'countdowns'
-].forEach(key => {
+            SYNC_RECORD_ARRAY_FIELDS.forEach(key => {
     if (normalized[key] === undefined) {
         normalized[key] = [];
     }
@@ -15511,7 +15430,6 @@ async function safeSwitchAccount(newToken, newRepo, newFilename) {
         // ===== 1. 强制同步旧账号 =====
 
         if (oldToken && oldRepo && oldFilename) {
-            showToast('正在同步当前账号...');
 
             const syncOk = await smartSync(false, false, true);
 
@@ -15521,8 +15439,6 @@ async function safeSwitchAccount(newToken, newRepo, newFilename) {
         }
 
         // ===== 2. 验证新账号仓库 =====
-
-        showToast('正在验证新账号...');
 
         const repoRes = await fetchUnderMainScheduler(
             `https://gitee.com/api/v5/repos/${newRepo}?access_token=${newToken}`,
@@ -19008,35 +18924,6 @@ saveData();
 // 新增：记录各页面的滚动位置
 let _scrollPositions = {};
 
-// 🌟 智能检测 FAB 遮挡并动态添加底部占位
-function checkAndAddFABSpacer(tab) {
-    if (!['finish', 'note', 'bill', 'installments', 'goals'].includes(tab)) return; // 🌟 加上 'goals'
-    
-    const fab = document.getElementById('fab-add-btn');
-    const pageDiv = document.getElementById('page-wrapper-' + tab);
-    if (!pageDiv || !fab || fab.style.display === 'none' || fab.style.opacity === '0') return;
-    
-    // 每次检测前先清空旧的强制内边距
-    pageDiv.style.paddingBottom = '';
-
-    // 如果页面已经产生了滚动条（高度超过屏幕），说明不会挡，直接退出
-    if (document.documentElement.scrollHeight > window.innerHeight + 5) return;
-
-    const fabRect = fab.getBoundingClientRect();
-    // 找到页面内最后一个实际可见的子元素
-    const children = Array.from(pageDiv.children).filter(el => el.style.display !== 'none' && !el.classList.contains('hidden'));
-    if (children.length === 0) return;
-    
-    const lastChild = children[children.length - 1];
-    const lastChildRect = lastChild.getBoundingClientRect();
-    
-    // 判断是否相交（留 15px 的安全距离）
-    if (lastChildRect.bottom > fabRect.top - 15) {
-        // 计算需要垫高多少像素才能把最后一个元素顶到 FAB 上方
-        const overlap = (lastChildRect.bottom + 15) - fabRect.top;
-        pageDiv.style.paddingBottom = `${overlap + 20}px`; 
-    }
-}
 
 function switchTab(tab, forceRender = false) {
     const previousTab = currentTab;
